@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from gdeclutter import GDeclutterError
 from gdeclutter.database import db_session, init_db, list_analysis_rows, replace_filters, set_rule
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
@@ -17,6 +18,7 @@ from gdeclutter.xml_handler import (
     build_export_xml,
     ensure_io_dirs,
     extract_entries,
+    export_to_path,
     generate_managed_entries,
     import_from_path,
     is_managed_entry,
@@ -61,6 +63,20 @@ class XmlTests(unittest.TestCase):
         self.assertFalse(is_managed_entry(UNMANAGED))
         self.assertIn("keep@example.com", parsed[0][0])
 
+    def test_export_requires_rules(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = Path(tmp.name) / "data.db"
+        orig = database.DB_PATH
+        database.DB_PATH = db_path
+        self.addCleanup(lambda: setattr(database, "DB_PATH", orig))
+        init_db()
+        out = Path(tmp.name) / "mailFilters.xml"
+        with self.assertRaises(GDeclutterError) as raised:
+            export_to_path(out, "user@gmail.com")
+        self.assertIn("No rules yet", str(raised.exception))
+        self.assertFalse(out.exists())
+
     def test_export_only_managed_rules(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -83,7 +99,7 @@ class XmlTests(unittest.TestCase):
     def test_label_archive_delete_generation(self) -> None:
         rules = [
             {"action": "L", "rule_scope": "email", "email_address": "a@x.com", "domain": "x.com"},
-            {"action": "A", "rule_scope": "domain", "email_address": "@y.com", "domain": "y.com"},
+            {"action": "A", "rule_scope": "primary", "email_address": "@@y.com", "domain": "y.com", "primary_domain": "y.com"},
             {"action": "D", "rule_scope": "email", "email_address": "d1@z.com", "domain": "z.com"},
             {"action": "D", "rule_scope": "email", "email_address": "d2@z.com", "domain": "z.com"},
         ]
@@ -115,14 +131,14 @@ class XmlTests(unittest.TestCase):
     def test_rules_from_managed_entries(self) -> None:
         rules = [
             {"action": "L", "rule_scope": "email", "email_address": "a@x.com", "domain": "x.com"},
-            {"action": "A", "rule_scope": "domain", "email_address": "@y.com", "domain": "y.com"},
+            {"action": "A", "rule_scope": "primary", "email_address": "@@y.com", "domain": "y.com", "primary_domain": "y.com"},
             {"action": "D", "rule_scope": "email", "email_address": "d1@z.com", "domain": "z.com"},
             {"action": "D", "rule_scope": "email", "email_address": "d2@z.com", "domain": "z.com"},
         ]
         entries = generate_managed_entries(rules, "user@gmail.com")
         restored = {(scope, ident, action) for scope, ident, action in rules_from_managed_entries(entries)}
         self.assertIn(("email", "a@x.com", "L"), restored)
-        self.assertIn(("domain", "y.com", "A"), restored)
+        self.assertIn(("primary", "y.com", "A"), restored)
         self.assertIn(("email", "d1@z.com", "D"), restored)
         self.assertIn(("email", "d2@z.com", "D"), restored)
         self.assertEqual(len(restored), 4)
@@ -153,7 +169,7 @@ class XmlTests(unittest.TestCase):
         self.assertEqual(managed, 2)
         self.assertEqual(restored, 2)
         with db_session() as conn:
-            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+            rows = list_analysis_rows(conn, view="email", minimum=0, months=0, rules_only=True)
             by_sender = {row["sender"]: row["rule"] for row in rows}
             self.assertEqual(by_sender["news@shop.com"], "L")
             self.assertEqual(by_sender["spam@x.com"], "D")
@@ -194,9 +210,65 @@ class XmlTests(unittest.TestCase):
         import_from_path(first)
         import_from_path(second)
         with db_session() as conn:
-            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+            rows = list_analysis_rows(conn, view="email", minimum=0, months=0, rules_only=True)
             by_sender = {row["sender"]: row["rule"] for row in rows}
         self.assertEqual(by_sender, {"keep@x.com": "A"})
+
+    def test_primary_and_actual_roundtrip(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = Path(tmp.name) / "data.db"
+        orig = database.DB_PATH
+        database.DB_PATH = db_path
+        self.addCleanup(lambda: setattr(database, "DB_PATH", orig))
+        init_db()
+        rules = [
+            {
+                "action": "L",
+                "rule_scope": "primary",
+                "email_address": "@@shop.com",
+                "domain": "shop.com",
+                "primary_domain": "shop.com",
+            },
+            {
+                "action": "A",
+                "rule_scope": "actual",
+                "email_address": "@mail.other.com",
+                "domain": "mail.other.com",
+                "primary_domain": "other.com",
+            },
+            {
+                "action": "D",
+                "rule_scope": "email",
+                "email_address": "spam@x.com",
+                "domain": "x.com",
+                "primary_domain": "x.com",
+            },
+        ]
+        entries = generate_managed_entries(rules, "user@gmail.com")
+        joined = "\n".join(entries)
+        self.assertIn('name="from" value="shop.com"', joined)
+        self.assertIn('name="from" value="mail.other.com"', joined)
+        restored = set(rules_from_managed_entries(entries))
+        self.assertIn(("primary", "shop.com", "L"), restored)
+        self.assertIn(("actual", "mail.other.com", "A"), restored)
+        self.assertIn(("email", "spam@x.com", "D"), restored)
+
+        xml_path = Path(tmp.name) / "mailFilters.xml"
+        xml_path.write_text(
+            "<?xml version='1.0' encoding='UTF-8'?>\n"
+            "<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>\n"
+            + "\n".join(entries)
+            + "\n</feed>\n",
+            encoding="utf-8",
+        )
+        import_from_path(xml_path)
+        with db_session() as conn:
+            rows = list_analysis_rows(conn, view="all", minimum=0, months=0, rules_only=True)
+            by_key = {(row["scope"], row["sender"]): row["rule"] for row in rows}
+        self.assertEqual(by_key[("primary", "shop.com")], "L")
+        self.assertEqual(by_key[("actual", "mail.other.com")], "A")
+        self.assertEqual(by_key[("email", "spam@x.com")], "D")
 
     def test_gmail_style_managed_delete(self) -> None:
         restored = rules_from_managed_entries([MANAGED])

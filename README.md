@@ -21,7 +21,7 @@ Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your mach
 Features
 
 * Privacy-first: Runs locally using IMAP and SQLite. Your password and email data never leave your computer.
-* Resumable indexing: Counts mail per sender and domain by month (1M, 3M, 6M, 12M, all time). Cancel and resume without losing progress.
+* Resumable indexing: Counts mail per sender, actual domain, and primary domain by month (1M, 3M, 6M, 12M, all time). Cancel and resume without losing progress.
 * Interactive TUI: Built with [Textual](https://textual.textualize.io/), with hotkeys and two-tone row highlighting. Pass `--no-tui` for plain terminal output.
 * Native Gmail XML: Exports only GDeclutter-managed filters. In Gmail you choose which filters to import, so your own rules are left alone.
 * Tagged filters: GDeclutter rules include `{GDeclutter_Managed}` so you can find and replace them later.
@@ -58,8 +58,8 @@ python3 -m gdeclutter --help
 
 1. **Config** — save your Gmail address, App Password, and analysis defaults.
 2. **Index** — count mail by sender and domain (resumable). If you **widen** the month window or **change** the Index target, GDeclutter asks before clearing counts and re-indexing (rules are kept).
-3. **Analysis** — assign Label / Archive / Delete rules (starts on domains; Tab switches to emails). Senders that already have a rule stay visible even if they are below the minimum count.
-4. **Export** — write `export/mailFilters.xml` (path is relative to the directory you run `gdeclutter` from).
+3. **Analysis** — assign Label / Archive / Delete rules. Starts on **primary domains** (e.g. `mydomain.com`); Tab cycles to actual domains (`mail.mydomain.com`) then email addresses. Senders that already have a rule stay visible even if they are below the minimum count. Rows covered by a broader rule are shown in orange and cannot have their own rule.
+4. **Export** — write `export/mailFilters.xml` (path is relative to the directory you run `gdeclutter` from). Export is blocked until at least one rule exists.
 5. **Gmail** — delete any existing filters that mention `{GDeclutter_Managed}`, then import the XML. Select the GDeclutter filters and tick **Apply new filters to existing email** (recommended so mail already in the mailbox is processed).
 
 The export file contains only GDeclutter-managed rules. Gmail’s importer lets you pick which filters to add, so your other filters stay as they are.
@@ -83,7 +83,7 @@ gdeclutter reset                Wipe ~/.gdeclutter/data.db (asks for confirmatio
 
 `--no-tui` can go before or after the command, for example `gdeclutter --no-tui index` or `gdeclutter index --no-tui`.
 
-Analysis and Rules cannot assign filters without the TUI; in `--no-tui` they print (or `--csv` / `--json`) the current table.
+Analysis and Rules cannot assign filters without the TUI; in `--no-tui` they print (or `--csv` / `--json`) the current table. Use `--view primary|actual|email` (Rules also accepts `--view all`) to choose the grouping.
 
 ### Config flags (`--no-tui` or to set values from the shell)
 
@@ -123,9 +123,14 @@ Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gd
 | A | Archive (label + skip inbox) |
 | D | Delete (trash) |
 | C | Clear rule |
-| Tab | Toggle domain / email view (domains first) |
+| Tab | Cycle views: Analysis starts on primary domain, then actual domain, then email. Rules starts on all rules, then the same three views. |
+| Orange row | Covered by a broader rule (primary covers actual and email; actual covers email). L/A/D/C are disabled. |
 | S | Save and return to menu |
 | Esc | Return to menu (asks before discarding unsaved rule changes) |
+
+Creating a primary-domain rule asks before deleting overlapping actual-domain and email rules. Creating an actual-domain rule asks before deleting overlapping email rules.
+
+A primary-domain filter is exported as `from: mydomain.com`. Gmail matches that as text in the From header, so it typically also catches `mail.mydomain.com` (same limitation as other domain filters).
 
 ## License
 

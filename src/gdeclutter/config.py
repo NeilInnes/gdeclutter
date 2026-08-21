@@ -206,6 +206,10 @@ IMPORT_REPLACE_BODY = (
     "This import will replace your current GDeclutter rules with the GDeclutter_Managed "
     "filters in the XML file."
 )
+NO_RULES_TITLE = "No rules yet."
+NO_RULES_BODY = (
+    "Run Index, then create rules in Analysis — or Import a Gmail filter export first."
+)
 
 
 def validate_config_value(key: str, value: str) -> Optional[str]:

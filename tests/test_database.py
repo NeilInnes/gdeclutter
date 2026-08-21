@@ -21,6 +21,7 @@ from gdeclutter.database import (
     has_indexed,
     init_db,
     list_analysis_rows,
+    list_overlapping_rules,
     record_message,
     replace_filters,
     reset_db,
@@ -63,34 +64,41 @@ class DatabaseTests(unittest.TestCase):
             record_message(conn, "rare@other.com", "other.com", old)
 
         with db_session() as conn:
-            emails = list_analysis_rows(conn, domain_view=False, minimum=1, months=1)
+            emails = list_analysis_rows(conn, view="email", minimum=1, months=1)
             senders = {row["sender"]: row for row in emails}
             self.assertEqual(senders["news@shop.com"]["count_1m"], 2)
             self.assertEqual(senders["news@shop.com"]["count_all"], 2)
             self.assertNotIn("rare@other.com", senders)
 
-            all_time = list_analysis_rows(conn, domain_view=False, minimum=1, months=0)
+            all_time = list_analysis_rows(conn, view="email", minimum=1, months=0)
             senders = {row["sender"]: row for row in all_time}
             self.assertEqual(senders["rare@other.com"]["count_all"], 1)
 
-            domains = list_analysis_rows(conn, domain_view=True, minimum=1, months=1)
-            by_domain = {row["sender"]: row for row in domains}
-            self.assertEqual(by_domain["shop.com"]["count_1m"], 3)
+            actuals = list_analysis_rows(conn, view="actual", minimum=1, months=1)
+            by_actual = {row["sender"]: row for row in actuals}
+            self.assertEqual(by_actual["shop.com"]["count_1m"], 3)
 
-    def test_email_and_domain_rules(self) -> None:
+            primaries = list_analysis_rows(conn, view="primary", minimum=1, months=1)
+            by_primary = {row["sender"]: row for row in primaries}
+            self.assertEqual(by_primary["shop.com"]["count_1m"], 3)
+
+    def test_email_and_primary_rules(self) -> None:
         now = datetime.now()
         with db_session() as conn:
             record_message(conn, "a@shop.com", "shop.com", now)
             set_rule(conn, scope="email", identifier="a@shop.com", action="L")
-            set_rule(conn, scope="domain", identifier="shop.com", action="D")
-            emails = list_analysis_rows(conn, domain_view=False, minimum=1, months=0)
-            domains = list_analysis_rows(conn, domain_view=True, minimum=1, months=0)
+            emails = list_analysis_rows(conn, view="email", minimum=1, months=0)
             self.assertEqual(emails[0]["rule"], "L")
-            self.assertEqual(domains[0]["rule"], "D")
+            self.assertFalse(emails[0]["covered"])
             set_rule(conn, scope="email", identifier="a@shop.com", action="-")
-            emails = list_analysis_rows(conn, domain_view=False, minimum=1, months=0)
+            emails = list_analysis_rows(conn, view="email", minimum=1, months=0)
             self.assertEqual(emails[0]["rule"], "-")
-            rules_only = list_analysis_rows(conn, domain_view=True, minimum=0, months=0, rules_only=True)
+            set_rule(conn, scope="primary", identifier="shop.com", action="D")
+            primaries = list_analysis_rows(conn, view="primary", minimum=1, months=0)
+            emails = list_analysis_rows(conn, view="email", minimum=1, months=0)
+            self.assertEqual(primaries[0]["rule"], "D")
+            self.assertTrue(emails[0]["covered"])
+            rules_only = list_analysis_rows(conn, view="primary", minimum=0, months=0, rules_only=True)
             self.assertEqual(len(rules_only), 1)
             self.assertEqual(rules_only[0]["rule"], "D")
 
@@ -159,7 +167,7 @@ class DatabaseTests(unittest.TestCase):
         with db_session() as conn:
             record_message(conn, "rare@x.com", "x.com", now)
             set_rule(conn, scope="email", identifier="rare@x.com", action="L")
-            rows = list_analysis_rows(conn, domain_view=False, minimum=10, months=0)
+            rows = list_analysis_rows(conn, view="email", minimum=10, months=0)
         senders = {row["sender"]: row["rule"] for row in rows}
         self.assertEqual(senders["rare@x.com"], "L")
 
@@ -180,13 +188,124 @@ class DatabaseTests(unittest.TestCase):
         reset_index_counts()
         self.assertFalse(has_indexed())
         with db_session() as conn:
-            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+            rows = list_analysis_rows(conn, view="email", minimum=0, months=0, rules_only=True)
         self.assertEqual(rows[0]["sender"], "news@shop.com")
         self.assertEqual(rows[0]["rule"], "A")
 
     def test_password_spaces_stripped(self) -> None:
         set_value("app_password", "abcd efgh ijkl mnop")
         self.assertEqual(get_value("app_password"), "abcdefghijklmnop")
+
+    def test_subdomain_views_and_coverage(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "a@mail.shop.com", "mail.shop.com", now)
+            record_message(conn, "b@spam.mail.shop.com", "spam.mail.shop.com", now)
+            set_rule(conn, scope="primary", identifier="shop.com", action="L")
+            primaries = list_analysis_rows(conn, view="primary", minimum=1, months=0)
+            actuals = list_analysis_rows(conn, view="actual", minimum=1, months=0)
+            emails = list_analysis_rows(conn, view="email", minimum=1, months=0)
+        self.assertEqual(primaries[0]["sender"], "shop.com")
+        self.assertEqual(primaries[0]["count_all"], 2)
+        self.assertTrue(all(row["covered"] for row in actuals))
+        self.assertTrue(all(row["covered"] for row in emails))
+        self.assertEqual({row["sender"] for row in actuals}, {"mail.shop.com", "spam.mail.shop.com"})
+
+    def test_primary_rule_deletes_child_rules(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "a@mail.shop.com", "mail.shop.com", now)
+            set_rule(conn, scope="actual", identifier="mail.shop.com", action="A")
+            set_rule(conn, scope="email", identifier="a@mail.shop.com", action="D")
+            overlaps = list_overlapping_rules(conn, "primary", "shop.com")
+            self.assertEqual({item["scope"] for item in overlaps}, {"actual", "email"})
+            set_rule(conn, scope="primary", identifier="shop.com", action="L")
+            all_rules = list_analysis_rows(conn, view="all", minimum=0, months=0, rules_only=True)
+        self.assertEqual([(row["scope"], row["sender"], row["rule"]) for row in all_rules], [
+            ("primary", "shop.com", "L"),
+        ])
+
+    def test_actual_rule_deletes_email_rules(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "a@mail.shop.com", "mail.shop.com", now)
+            set_rule(conn, scope="email", identifier="a@mail.shop.com", action="D")
+            set_rule(conn, scope="actual", identifier="mail.shop.com", action="A")
+            emails = list_analysis_rows(conn, view="email", minimum=0, months=0)
+            actuals = list_analysis_rows(conn, view="actual", minimum=0, months=0, rules_only=True)
+        self.assertEqual(emails[0]["rule"], "-")
+        self.assertTrue(emails[0]["covered"])
+        self.assertEqual(actuals[0]["rule"], "A")
+
+    def test_migrates_old_domain_rules(self) -> None:
+        import sqlite3
+
+        reset_db()
+        conn = sqlite3.connect(self.db_path)
+        conn.executescript(
+            """
+            CREATE TABLE senders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email_address TEXT UNIQUE NOT NULL,
+                domain TEXT NOT NULL,
+                last_seen DATETIME
+            );
+            CREATE TABLE rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender_id INTEGER NOT NULL,
+                rule_scope TEXT CHECK(rule_scope IN ('email', 'domain')) NOT NULL,
+                action TEXT CHECK(action IN ('L', 'A', 'D')) NOT NULL,
+                FOREIGN KEY (sender_id) REFERENCES senders(id) ON DELETE CASCADE
+            );
+            CREATE TABLE monthly_stats (
+                sender_id INTEGER NOT NULL,
+                year_month TEXT NOT NULL,
+                email_count INTEGER DEFAULT 1,
+                PRIMARY KEY (sender_id, year_month)
+            );
+            CREATE TABLE config_state (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE filters (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                raw_xml_entry TEXT NOT NULL,
+                is_gdeclutter INTEGER CHECK(is_gdeclutter IN (0, 1)) NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO senders (email_address, domain) VALUES (?, ?)",
+            ("a@mail.shop.com", "mail.shop.com"),
+        )
+        conn.execute(
+            "INSERT INTO senders (email_address, domain) VALUES (?, ?)",
+            ("@mail.shop.com", "mail.shop.com"),
+        )
+        conn.execute(
+            "INSERT INTO senders (email_address, domain) VALUES (?, ?)",
+            ("@other.com", "other.com"),
+        )
+        mail_id = conn.execute(
+            "SELECT id FROM senders WHERE email_address = '@mail.shop.com'"
+        ).fetchone()[0]
+        other_id = conn.execute(
+            "SELECT id FROM senders WHERE email_address = '@other.com'"
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO rules (sender_id, rule_scope, action) VALUES (?, 'domain', 'A')",
+            (mail_id,),
+        )
+        conn.execute(
+            "INSERT INTO rules (sender_id, rule_scope, action) VALUES (?, 'domain', 'L')",
+            (other_id,),
+        )
+        conn.commit()
+        conn.close()
+
+        init_db()
+        with db_session() as conn:
+            rows = list_analysis_rows(conn, view="all", minimum=0, months=0, rules_only=True)
+            by_key = {(row["scope"], row["sender"]): row["rule"] for row in rows}
+        self.assertEqual(by_key[("actual", "mail.shop.com")], "A")
+        self.assertEqual(by_key[("primary", "other.com")], "L")
 
 
 if __name__ == "__main__":

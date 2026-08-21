@@ -10,7 +10,7 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from gdeclutter import __version__
-from gdeclutter.config import int_pref, is_configured, seed_defaults
+from gdeclutter.config import NO_RULES_BODY, NO_RULES_TITLE, int_pref, is_configured, seed_defaults
 from gdeclutter.database import has_indexed, has_rules, init_db, reset_db, reset_index
 from gdeclutter.tui.common import CSS_PATH
 from gdeclutter.tui.config_app import ConfigScreen
@@ -116,7 +116,7 @@ class MenuScreen(Screen):
                 return
             self.app.push_screen(
                 SenderTableScreen(
-                    domain_view=True,
+                    view="primary",
                     minimum=int_pref("pref_min_emails", 10),
                     months=int_pref("pref_analysis_months", 3),
                 )
@@ -124,18 +124,16 @@ class MenuScreen(Screen):
             return
         if choice == "rules":
             if not has_indexed() and not has_rules():
-                self.app.push_screen(
-                    AlertScreen(
-                        "No rules yet.",
-                        "Run Index, then create rules in Analysis — or Import a Gmail filter export first.",
-                    )
-                )
+                self.app.push_screen(AlertScreen(NO_RULES_TITLE, NO_RULES_BODY))
                 return
             self.app.push_screen(
-                SenderTableScreen(rules_only=True, domain_view=True, minimum=0, months=0)
+                SenderTableScreen(rules_only=True, view="all", minimum=0, months=0)
             )
             return
         if choice == "export":
+            if not has_rules():
+                self.app.push_screen(AlertScreen(NO_RULES_TITLE, NO_RULES_BODY))
+                return
             self.app.push_screen(ExportScreen())
             return
         if choice == "reset-index":

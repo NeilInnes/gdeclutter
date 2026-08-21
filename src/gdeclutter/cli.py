@@ -136,42 +136,50 @@ def _print_config_table(show_secrets: bool = False) -> None:
     CONSOLE.print(table)
 
 
-def _analysis_records(rows: list[dict]) -> list[dict]:
-    return [
-        {
-            "Sender": row["sender"],
-            "Last Seen": row["last_seen"],
-            "1M": row["count_1m"],
-            "3M": row["count_3m"],
-            "6M": row["count_6m"],
-            "12M": row["count_12m"],
-            "All": row["count_all"],
-            "Rule": row["rule"],
-        }
-        for row in rows
-    ]
-
-
-def _print_sender_table(rows: list[dict], title: str) -> None:
-    table = Table(title=title)
-    for col in ("Sender", "Last Seen", "1M", "3M", "6M", "12M", "All", "Rule"):
-        table.add_column(col, justify="right" if col not in {"Sender", "Last Seen", "Rule"} else "left")
-    for row in _analysis_records(rows):
-        table.add_row(
-            str(row["Sender"]),
-            str(row["Last Seen"]),
-            str(row["1M"]),
-            str(row["3M"]),
-            str(row["6M"]),
-            str(row["12M"]),
-            str(row["All"]),
-            str(row["Rule"]),
+def _analysis_records(rows: list[dict], *, include_type: bool = False) -> list[dict]:
+    records = []
+    for row in rows:
+        record = {}
+        if include_type:
+            record["Type"] = row.get("type") or row.get("scope") or ""
+        record.update(
+            {
+                "Sender": row["sender"],
+                "Last Seen": row["last_seen"],
+                "1M": row["count_1m"],
+                "3M": row["count_3m"],
+                "6M": row["count_6m"],
+                "12M": row["count_12m"],
+                "All": row["count_all"],
+                "Rule": row["rule"],
+            }
         )
+        records.append(record)
+    return records
+
+
+def _print_sender_table(rows: list[dict], title: str, *, include_type: bool = False) -> None:
+    table = Table(title=title)
+    columns = (("Type",) if include_type else ()) + (
+        "Sender",
+        "Last Seen",
+        "1M",
+        "3M",
+        "6M",
+        "12M",
+        "All",
+        "Rule",
+    )
+    left = {"Type", "Sender", "Last Seen", "Rule"}
+    for col in columns:
+        table.add_column(col, justify="left" if col in left else "right")
+    for row in _analysis_records(rows, include_type=include_type):
+        table.add_row(*(str(row[col]) for col in columns))
     CONSOLE.print(table)
 
 
-def _emit_csv(rows: list[dict]) -> None:
-    records = _analysis_records(rows)
+def _emit_csv(rows: list[dict], *, include_type: bool = False) -> None:
+    records = _analysis_records(rows, include_type=include_type)
     if not records:
         return
     writer = csv.DictWriter(sys.stdout, fieldnames=list(records[0].keys()))
@@ -184,11 +192,11 @@ def _emit_json(payload) -> None:
     sys.stdout.write("\n")
 
 
-def _load_analysis_rows(*, domain_view: bool, minimum: int, months: int, rules_only: bool) -> list[dict]:
+def _load_analysis_rows(*, view: str, minimum: int, months: int, rules_only: bool) -> list[dict]:
     with db_session() as conn:
         return list_analysis_rows(
             conn,
-            domain_view=domain_view,
+            view=view,
             minimum=minimum,
             months=months,
             rules_only=rules_only,
@@ -275,9 +283,9 @@ def main(ctx: click.Context, no_tui: bool) -> None:
                Import a Gmail mailFilters.xml export (default: import/mailFilters.xml)
       index    [--months N] [--archive] [--deleted] [--all] [--no-tui]
                Count senders via IMAP (resumable)
-      analysis [--email] [--minimum N] [--months N] [--csv] [--json] [--no-tui]
+      analysis [--view primary|actual|email] [--minimum N] [--months N] [--csv] [--json] [--no-tui]
                Review senders (TUI) or export a table (non-interactive)
-      rules    [--email] [--print] [--csv] [--json] [--no-tui]
+      rules    [--view all|primary|actual|email] [--print] [--csv] [--json] [--no-tui]
                View rules (TUI) or export a table (non-interactive)
       export   [PATH]
                Write Gmail-compatible filter XML (default: export/mailFilters.xml)
@@ -421,16 +429,20 @@ def index(months: int | None, archive: bool, deleted: bool, index_all: bool, no_
 
 
 @main.command()
-@click.option("--email", "email_view", is_flag=True, help="Show individual email addresses instead of domains.")
-@click.option("--domain", "domain_flag", is_flag=True, help="Show domains (default).")
+@click.option(
+    "--view",
+    type=click.Choice(["primary", "actual", "email"], case_sensitive=False),
+    default="primary",
+    show_default=True,
+    help="Group by primary domain, actual domain, or email address.",
+)
 @click.option("--minimum", type=click.IntRange(min=0), default=None, help="Minimum emails in the selected window. Defaults to saved preference.")
 @click.option("--months", type=click.IntRange(min=0), default=None, help="Time window in months (0 = all time). Defaults to saved preference.")
 @click.option("--csv", "as_csv", is_flag=True, help="Output rows as CSV (non-interactive).")
 @click.option("--json", "as_json", is_flag=True, help="Output rows as JSON (non-interactive).")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
 def analysis(
-    email_view: bool,
-    domain_flag: bool,
+    view: str,
     minimum: int | None,
     months: int | None,
     as_csv: bool,
@@ -443,10 +455,10 @@ def analysis(
             minimum = int_pref("pref_min_emails", 10)
         if months is None:
             months = int_pref("pref_analysis_months", 3)
-        domain_view = not email_view
+        view = view.lower()
         if as_csv or as_json or _no_tui(no_tui):
             rows = _load_analysis_rows(
-                domain_view=domain_view,
+                view=view,
                 minimum=minimum,
                 months=months,
                 rules_only=False,
@@ -460,7 +472,7 @@ def analysis(
             return
         from gdeclutter.tui.app import AnalysisApp
 
-        AnalysisApp(domain_view=domain_view, minimum=minimum, months=months).run()
+        AnalysisApp(view=view, minimum=minimum, months=months).run()
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
@@ -470,37 +482,42 @@ def analysis(
 @click.option("--csv", "as_csv", is_flag=True, help="Output rules as CSV (non-interactive).")
 @click.option("--json", "as_json", is_flag=True, help="Output rules as JSON (non-interactive).")
 @click.option("--print", "as_table", is_flag=True, help="Print rules as a table (non-interactive).")
-@click.option("--email", "email_view", is_flag=True, help="Show email rules instead of domain rules.")
-@click.option("--domain", "domain_flag", is_flag=True, help="Show domain rules (default).")
+@click.option(
+    "--view",
+    type=click.Choice(["all", "primary", "actual", "email"], case_sensitive=False),
+    default="all",
+    show_default=True,
+    help="Show all rules, or only primary, actual, or email rules.",
+)
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
 def rules(
     as_csv: bool,
     as_json: bool,
     as_table: bool,
-    email_view: bool,
-    domain_flag: bool,
+    view: str,
     no_tui: bool,
 ) -> None:
     """View and modify currently configured rules."""
     try:
-        domain_view = not email_view
+        view = view.lower()
+        include_type = view == "all"
         if as_csv or as_json or as_table or _no_tui(no_tui):
             rows = _load_analysis_rows(
-                domain_view=domain_view,
+                view=view,
                 minimum=0,
                 months=0,
                 rules_only=True,
             )
             if as_json:
-                _emit_json(_analysis_records(rows))
+                _emit_json(_analysis_records(rows, include_type=include_type))
             elif as_csv:
-                _emit_csv(rows)
+                _emit_csv(rows, include_type=include_type)
             else:
-                _print_sender_table(rows, "GDeclutter rules")
+                _print_sender_table(rows, "GDeclutter rules", include_type=include_type)
             return
         from gdeclutter.tui.app import RulesApp
 
-        RulesApp(domain_view=domain_view).run()
+        RulesApp(view=view).run()
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)

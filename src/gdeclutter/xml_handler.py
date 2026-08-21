@@ -10,12 +10,16 @@ from typing import Iterable
 from xml.etree import ElementTree as ET
 
 from gdeclutter import GDeclutterError
+from gdeclutter.config import NO_RULES_BODY, NO_RULES_TITLE
 from gdeclutter.database import (
     db_session,
+    delete_overlapping_rules,
+    has_rules,
     list_managed_rules_for_export,
     replace_filters,
     set_rule,
 )
+from gdeclutter.domains import primary_domain
 
 ATOM_NS = "http://www.w3.org/2005/Atom"
 APPS_NS = "http://schemas.google.com/apps/2006"
@@ -87,7 +91,10 @@ def _scope_and_identifier(from_value: str) -> tuple[str, str] | None:
         if ident.startswith("@") or ident.endswith("@"):
             return None
         return "email", ident
-    return "domain", ident.lstrip("@")
+    ident = ident.lstrip("@")
+    if ident == primary_domain(ident):
+        return "primary", ident
+    return "actual", ident
 
 
 def rules_from_managed_entries(raw_entries: Iterable[str]) -> list[tuple[str, str, str]]:
@@ -161,18 +168,35 @@ def _entry_xml(entry: ET.Element) -> str:
     return raw
 
 
-def _label_for(scope: str, email_address: str, domain: str) -> str:
-    if scope == "domain":
-        ident = domain or email_address.lstrip("@")
-    else:
-        ident = email_address
-    return f"GDeclutter/{ident}"
-
-
-def _from_value(scope: str, email_address: str, domain: str) -> str:
-    if scope == "domain":
+def _ident_for(
+    scope: str,
+    email_address: str,
+    domain: str,
+    primary: str = "",
+) -> str:
+    if scope == "primary":
+        return primary or email_address.lstrip("@") or domain
+    if scope in ("actual", "domain"):
         return domain or email_address.lstrip("@")
     return email_address
+
+
+def _label_for(
+    scope: str,
+    email_address: str,
+    domain: str,
+    primary: str = "",
+) -> str:
+    return f"GDeclutter/{_ident_for(scope, email_address, domain, primary)}"
+
+
+def _from_value(
+    scope: str,
+    email_address: str,
+    domain: str,
+    primary: str = "",
+) -> str:
+    return _ident_for(scope, email_address, domain, primary)
 
 
 def _build_label_entry(from_value: str, label: str, archive: bool, author_email: str) -> str:
@@ -232,8 +256,9 @@ def generate_managed_entries(rules: list[dict], author_email: str) -> list[str]:
         scope = rule["rule_scope"]
         email_address = rule["email_address"]
         domain = rule["domain"]
-        from_value = _from_value(scope, email_address, domain)
-        label = _label_for(scope, email_address, domain)
+        primary = rule.get("primary_domain") or ""
+        from_value = _from_value(scope, email_address, domain, primary)
+        label = _label_for(scope, email_address, domain, primary)
         if action == "L":
             entries.append(_build_label_entry(from_value, label, archive=False, author_email=author_email))
         elif action == "A":
@@ -323,11 +348,14 @@ def import_from_path(path: pathlib.Path) -> tuple[int, int, int]:
         restored = rules_from_managed_entries(raw for raw, flag in entries if flag)
         for scope, identifier, action in restored:
             set_rule(conn, scope=scope, identifier=identifier, action=action)
+        delete_overlapping_rules(conn)
     managed = sum(flag for _, flag in entries)
     return len(entries), managed, len(restored)
 
 
 def export_to_path(path: pathlib.Path, author_email: str) -> None:
+    if not has_rules():
+        raise GDeclutterError(NO_RULES_TITLE, NO_RULES_BODY)
     path.parent.mkdir(parents=True, exist_ok=True)
     with db_session() as conn:
         xml_text = build_export_xml(conn, author_email)
