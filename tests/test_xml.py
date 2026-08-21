@@ -1,0 +1,120 @@
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from gdeclutter.database import db_session, init_db, replace_filters, set_rule
+from gdeclutter.xml_handler import (
+    DEFAULT_EXPORT_PATH,
+    DEFAULT_IMPORT_PATH,
+    MANAGED_MARKER,
+    batch_from_values,
+    build_export_xml,
+    ensure_io_dirs,
+    extract_entries,
+    generate_managed_entries,
+    is_managed_entry,
+    parse_import,
+)
+import gdeclutter.database as database
+
+UNMANAGED = (
+    "<entry>\n"
+    "    <category term='filter'></category>\n"
+    "    <apps:property name='from' value='keep@example.com'/>\n"
+    "    <apps:property name='label' value='KeepMe'/>\n"
+    "  </entry>"
+)
+
+MANAGED = (
+    "<entry>"
+    "<apps:property name='from' value='spam@x.com'/>"
+    f"<apps:property name='doesNotHaveTheWord' value='{{{MANAGED_MARKER}}}'/>"
+    "<apps:property name='shouldTrash' value='true'/>"
+    "</entry>"
+)
+
+SAMPLE_XML = f"""<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>
+  <title>Mail Filters</title>
+  {UNMANAGED}
+  {MANAGED}
+</feed>
+"""
+
+
+class XmlTests(unittest.TestCase):
+    def test_extract_and_detect(self) -> None:
+        entries = extract_entries(SAMPLE_XML)
+        self.assertEqual(len(entries), 2)
+        parsed = parse_import(SAMPLE_XML)
+        self.assertEqual(parsed[0][1], 0)
+        self.assertEqual(parsed[1][1], 1)
+        self.assertTrue(is_managed_entry(MANAGED))
+        self.assertFalse(is_managed_entry(UNMANAGED))
+        self.assertIn("keep@example.com", parsed[0][0])
+
+    def test_unmanaged_preserved_exactly(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = Path(tmp.name) / "data.db"
+        orig = database.DB_PATH
+        database.DB_PATH = db_path
+        self.addCleanup(lambda: setattr(database, "DB_PATH", orig))
+        init_db()
+        with db_session() as conn:
+            replace_filters(conn, parse_import(SAMPLE_XML))
+            set_rule(conn, scope="email", identifier="news@shop.com", action="L")
+            xml = build_export_xml(conn, "user@gmail.com")
+        self.assertIn(UNMANAGED, xml)
+        self.assertIn("GDeclutter/news@shop.com", xml)
+        self.assertIn(MANAGED_MARKER, xml)
+        self.assertIn("shouldAlways", xml)
+        # Old managed import is dropped and regenerated from rules, not copied through.
+        self.assertNotIn("spam@x.com", xml)
+
+    def test_label_archive_delete_generation(self) -> None:
+        rules = [
+            {"action": "L", "rule_scope": "email", "email_address": "a@x.com", "domain": "x.com"},
+            {"action": "A", "rule_scope": "domain", "email_address": "@y.com", "domain": "y.com"},
+            {"action": "D", "rule_scope": "email", "email_address": "d1@z.com", "domain": "z.com"},
+            {"action": "D", "rule_scope": "email", "email_address": "d2@z.com", "domain": "z.com"},
+        ]
+        entries = generate_managed_entries(rules, "user@gmail.com")
+        joined = "\n".join(entries)
+        self.assertIn("GDeclutter/a@x.com", joined)
+        self.assertIn("GDeclutter/y.com", joined)
+        self.assertIn('name="shouldArchive"', joined)
+        self.assertIn('name="shouldTrash"', joined)
+        self.assertIn("d1@z.com OR d2@z.com", joined)
+        self.assertIn(f"{{{MANAGED_MARKER}}}", joined)
+
+    def test_delete_batching(self) -> None:
+        addresses = [f"user{i}@verylong-example-domain-{i}.com" for i in range(80)]
+        batches = batch_from_values(addresses, extra_len=40)
+        self.assertGreater(len(batches), 1)
+        for batch in batches:
+            self.assertLessEqual(len(batch) + 40, 1500)
+            self.assertIn(" OR ", batch)
+
+    def test_default_io_paths(self) -> None:
+        self.assertEqual(DEFAULT_IMPORT_PATH, Path("import") / "mailFilters.xml")
+        self.assertEqual(DEFAULT_EXPORT_PATH, Path("export") / "mailFilters.xml")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        original = Path.cwd()
+        try:
+            os.chdir(tmp.name)
+            ensure_io_dirs()
+            self.assertTrue((Path(tmp.name) / "import").is_dir())
+            self.assertTrue((Path(tmp.name) / "export").is_dir())
+        finally:
+            os.chdir(original)
+
+
+if __name__ == "__main__":
+    unittest.main()

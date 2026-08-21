@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gdeclutter"
+version = "0.1.0"
+description = "A local CLI tool to index and declutter Gmail inboxes using IMAP and XML filters."
+authors = [{ name = "Neil Innes", email = "thrasheruk@skatendestroy.co.uk" }]
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.40.0",
+    "click>=8.1.7"
+]
+
+[project.scripts]
+gdeclutter = "gdeclutter.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gdeclutter = ["tui/*.tcss"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

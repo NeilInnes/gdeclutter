@@ -1,0 +1,182 @@
+"""Textual main menu."""
+
+from __future__ import annotations
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import Screen
+from textual.widgets import OptionList, Static
+from textual.widgets.option_list import Option
+
+from gdeclutter import __version__
+from gdeclutter.config import int_pref, is_configured, seed_defaults
+from gdeclutter.database import has_imported_filters, has_indexed, init_db, reset_db
+from gdeclutter.tui.common import CSS_PATH
+from gdeclutter.tui.config_app import ConfigScreen
+from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
+from gdeclutter.tui.app import SenderTableScreen
+from gdeclutter.tui.modes import ExportScreen, ImportScreen, IndexScreen
+
+LOGO = (
+    " ▗▄▄▖    ▗▄▄▄ ▗▄▄▄▖ ▗▄▄▖▗▖   ▗▖ ▗▖▗▄▄▄▖▗▄▄▄▖▗▄▄▄▖▗▄▄▖ \n"
+    "▐▌       ▐▌  █▐▌   ▐▌   ▐▌   ▐▌ ▐▌  █    █  ▐▌   ▐▌ ▐▌\n"
+    "▐▌▝▜▌    ▐▌  █▐▛▀▀▘▐▌   ▐▌   ▐▌ ▐▌  █    █  ▐▛▀▀▘▐▛▀▚▖\n"
+    "▝▚▄▞▘    ▐▙▄▄▀▐▙▄▄▖▝▚▄▄▖▐▙▄▄▖▝▚▄▞▘  █    █  ▐▙▄▄▖▐▌ ▐▌"
+)
+
+MENU_ITEMS = (
+    ("config", "Config"),
+    ("import", "Import"),
+    ("index", "Index"),
+    ("analysis", "Analysis"),
+    ("rules", "Rules"),
+    ("export", "Export"),
+    ("reset", "Reset"),
+    ("exit", "Exit"),
+)
+
+
+class MenuScreen(Screen):
+    BINDINGS = [
+        Binding("1", "pick('config')", "Config", show=False, priority=True),
+        Binding("2", "pick('import')", "Import", show=False, priority=True),
+        Binding("3", "pick('index')", "Index", show=False, priority=True),
+        Binding("4", "pick('analysis')", "Analysis", show=False, priority=True),
+        Binding("5", "pick('rules')", "Rules", show=False, priority=True),
+        Binding("6", "pick('export')", "Export", show=False, priority=True),
+        Binding("7", "pick('reset')", "Reset", show=False, priority=True),
+        Binding("8", "pick('exit')", "Exit", show=False, priority=True),
+        Binding("q", "pick('exit')", "Exit", show=False, priority=True),
+        Binding("escape", "pick('exit')", "Exit", show=False, priority=True),
+    ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="menu-body"):
+            with Vertical(id="menu-panel"):
+                yield Static(LOGO, id="logo")
+                yield Static(f"v{__version__}", id="version")
+                yield OptionList(
+                    *[
+                        Option(f"  {index}  {label}", id=command)
+                        for index, (command, label) in enumerate(MENU_ITEMS, start=1)
+                    ],
+                    id="menu-choices",
+                )
+                yield Static("↑↓  Enter  ·  1–8 shortcut  ·  Esc quit", id="menu-hint")
+        yield Static(
+            "Neil Innes  ·  MIT License  ·  Copyright (c) 2026",
+            id="legal-footer",
+        )
+
+    def on_mount(self) -> None:
+        self.query_one("#menu-choices", OptionList).focus()
+
+    def action_pick(self, choice: str) -> None:
+        self._open(choice)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        choice = event.option.id
+        if choice:
+            self._open(choice)
+
+    def _open(self, choice: str) -> None:
+        if choice == "exit":
+            self.app.exit()
+            return
+        if choice == "config":
+            self.app.push_screen(ConfigScreen())
+            return
+        if choice == "import":
+            self.app.push_screen(ImportScreen())
+            return
+        if choice == "index":
+            if not is_configured():
+                self.app.push_screen(
+                    AlertScreen(
+                        "Email and App Password are not set.",
+                        "Enter them in Config before indexing.\n"
+                        "Create an App Password at https://myaccount.google.com/apppasswords",
+                    ),
+                    self._after_index_config_alert,
+                )
+                return
+            self.app.push_screen(IndexScreen())
+            return
+        if choice == "analysis":
+            if not has_indexed():
+                self.app.push_screen(
+                    AlertScreen(
+                        "No indexed mail yet.",
+                        "Run Index first so Analysis has senders to show.",
+                    )
+                )
+                return
+            self.app.push_screen(
+                SenderTableScreen(
+                    domain_view=True,
+                    minimum=int_pref("pref_min_emails", 10),
+                    months=int_pref("pref_analysis_months", 3),
+                )
+            )
+            return
+        if choice == "rules":
+            if not has_indexed():
+                self.app.push_screen(
+                    AlertScreen(
+                        "No indexed mail yet.",
+                        "Run Index first, then create rules in Analysis.",
+                    )
+                )
+                return
+            self.app.push_screen(
+                SenderTableScreen(rules_only=True, domain_view=True, minimum=0, months=0)
+            )
+            return
+        if choice == "export":
+            if not has_imported_filters():
+                self.app.push_screen(
+                    AlertScreen(
+                        "No Gmail filters imported.",
+                        "Import your Gmail filter export first so existing filters are preserved.",
+                    )
+                )
+                return
+            self.app.push_screen(ExportScreen())
+            return
+        if choice == "reset":
+            self.app.push_screen(
+                ConfirmScreen(
+                    "Reset GDeclutter?",
+                    "This wipes the local database, including credentials, index data, and rules.",
+                    ok_label="Reset",
+                ),
+                self._after_reset_confirm,
+            )
+
+    def _after_index_config_alert(self, confirmed: bool) -> None:
+        if confirmed:
+            self.app.push_screen(ConfigScreen())
+
+    def _after_reset_confirm(self, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        reset_db()
+        init_db()
+        seed_defaults()
+        self.app.push_screen(
+            AlertScreen(
+                "Reset complete",
+                "GDeclutter is back to a fresh install.",
+            )
+        )
+
+
+class MenuApp(App):
+    CSS_PATH = CSS_PATH
+
+    def on_mount(self) -> None:
+        self.title = "GDeclutter"
+
+    def get_default_screen(self) -> Screen:
+        return MenuScreen()
