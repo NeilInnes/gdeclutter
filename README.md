@@ -12,29 +12,29 @@ Declutter your Gmail inbox. 100% Local. 100% Free.
 
 # GDeclutter
 
-GDeclutter is a lightweight, privacy-first CLI tool designed to index your Gmail inbox, surface your highest-frequency email senders, and generate native Gmail filter rules. 
+GDeclutter is a lightweight, privacy-first CLI tool designed to index your Gmail inbox, surface your highest-frequency email senders, and generate native Gmail filter rules.
 
-Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your machine. It requires zero third-party cloud connections, paid Google Cloud OAuth verifications, or risky account permissions.  Everything runs on your machine and is stored in SQLite at `~/.gdeclutter/data.db`.
+Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your machine. It requires zero third-party cloud connections, paid Google Cloud OAuth verifications, or risky account permissions. Everything is stored in SQLite at `~/.gdeclutter/data.db`.
 
 ---
 
-✨ Features
+Features
 
-* 🔒 Privacy-First: Runs locally using standard IMAP and local SQLite storage. Your passwords and email data never leave your computer.
-* 📊 Resumable Indexing: Parses your email volume and frequency per sender/domain across monthly breakdowns (1M, 3M, 6M, 12M, and All Time). Cancel and resume anytime without losing progress.
-* ⚡ Interactive TUI: Built with Textual (https://textual.textualize.io/), featuring a hotkey-driven terminal application with two-tone dynamic row highlighting.
-* 🏷️ Native Gmail XML Sync: Generates a clean mailFilters.xml file that you can directly import into Gmail. It auto-creates nested labels and cleans up inbox noise without requiring complex OAuth setups.
-* 🛡️ Safe & Preserved: Uses unique tagging (-{GDeclutter_Managed}) to distinguish system-generated filters from your personal rules, preserving your existing configuration untouched.
+* Privacy-first: Runs locally using IMAP and SQLite. Your password and email data never leave your computer.
+* Resumable indexing: Counts mail per sender and domain by month (1M, 3M, 6M, 12M, all time). Cancel and resume without losing progress.
+* Interactive TUI: Built with [Textual](https://textual.textualize.io/), with hotkeys and two-tone row highlighting. Pass `--no-tui` for plain terminal output.
+* Native Gmail XML: Exports only GDeclutter-managed filters. In Gmail you choose which filters to import, so your own rules are left alone.
+* Tagged filters: GDeclutter rules include `{GDeclutter_Managed}` so you can find and replace them later.
 
-## Prerequisites
+## Gmail setup
 
-### Gmail setup
+GDeclutter does not use OAuth. It logs in over IMAP (`imap.gmail.com:993`) with your address and a [Google App Password](https://myaccount.google.com/apppasswords).
 
-1. Enable **2-Step Verification** on your Google account.
-2. Create an **[App Password](https://myaccount.google.com/apppasswords)** and keep it handy.
+Google will only create an App Password if **2-Step Verification** is enabled on the account. That is a Google requirement, not a GDeclutter setting.
+
+1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).
+2. Create an [App Password](https://myaccount.google.com/apppasswords) and keep it handy.
 3. In Gmail: **See all settings → [Forwarding and POP/IMAP](https://mail.google.com/mail/u/0/#settings/fwdandpop) → Enable IMAP**.
-
-GDeclutter never uses OAuth. It logs in with your address and App Password over IMAP (`imap.gmail.com:993`).
 
 ## Install
 
@@ -50,40 +50,56 @@ Then run:
 
 ```bash
 gdeclutter --help
-```
-#or
-```
+# or
 python3 -m gdeclutter --help
-```
-
-For non-interactive mode, run:
-```
-
 ```
 
 ## Typical workflow
 
 1. **Config** — save your Gmail address, App Password, and analysis defaults.
-2. **Import** — load a Gmail filter export so existing filters can be preserved.
-3. **Index** — count mail by sender and domain (resumable).
-4. **Analysis** — assign Label / Archive / Delete rules.
-5. **Export** — write `export/mailFilters.xml` and import it back into Gmail.
+2. **Index** — count mail by sender and domain (resumable).
+3. **Analysis** — assign Label / Archive / Delete rules (starts on domains; Tab switches to emails).
+4. **Export** — write `export/mailFilters.xml`.
+5. **Gmail** — delete any existing filters that mention `{GDeclutter_Managed}`, then import the XML. Select the GDeclutter filters and tick **Apply new filters to existing email** (recommended so mail already in the mailbox is processed).
 
-Import should happen before you export. Export keeps non-GDeclutter filters **exactly as they were** and regenerates GDeclutter-managed filters from your current rules. If you skip import, Gmail filters you already have may be missing from the export.
+The export file contains only GDeclutter-managed rules. Gmail’s importer lets you pick which filters to add, so your other filters stay as they are.
 
-Place a Gmail XML export at `import/mailFilters.xml` (that folder is created on startup). Export writes to `export/mailFilters.xml` by default.
+Place an optional Gmail XML export at `import/mailFilters.xml` if you want GDeclutter to read existing filters. Export writes to `export/mailFilters.xml` by default. Both folders are created on startup.
 
 ## Commands
 
 ```text
-gdeclutter                 Interactive menu
-gdeclutter config          Textual form (or --print / --json)
-gdeclutter import [PATH]   Import a Gmail mailFilters.xml export (default: import/mailFilters.xml)
-gdeclutter index           IMAP index (see flags below)
-gdeclutter analysis        Textual analysis table, domains first (or --csv / --json)
-gdeclutter rules           Textual rules table, domains first (or --csv / --json / --print)
-gdeclutter export          Write export/mailFilters.xml (--output to override)
-gdeclutter reset           Wipe ~/.gdeclutter/data.db
+gdeclutter                      Interactive menu
+gdeclutter --no-tui COMMAND     Same commands, plain terminal (no Textual)
+gdeclutter config               Textual form, or set values with flags
+gdeclutter import [PATH]        Import a Gmail XML export (default: import/mailFilters.xml)
+gdeclutter index                IMAP index
+gdeclutter analysis             Textual analysis (or table/CSV/JSON with --no-tui)
+gdeclutter rules                Textual rules (or table/CSV/JSON with --no-tui)
+gdeclutter export [PATH]        Write GDeclutter XML (default: export/mailFilters.xml)
+gdeclutter reset                Wipe ~/.gdeclutter/data.db (asks for confirmation)
+```
+
+`--no-tui` can go before or after the command, for example `gdeclutter --no-tui index` or `gdeclutter index --no-tui`.
+
+Analysis and Rules cannot assign filters without the TUI; in `--no-tui` they print (or `--csv` / `--json`) the current table.
+
+### Config flags (`--no-tui` or to set values from the shell)
+
+| Flag | Sets |
+|------|------|
+| `--email` | Gmail address |
+| `--app-password` | App Password (spaces are stripped) |
+| `--index-target` | `inbox`, `archive`, `deleted`, or `all` |
+| `--index-months` | Default months to index (`0` = all time) |
+| `--min-emails` | Default Analysis minimum count |
+| `--analysis-months` | Default Analysis window (`0` = all time) |
+| `--print` / `--json` | Show current config |
+
+Example:
+
+```bash
+gdeclutter --no-tui config --email you@gmail.com --app-password "abcd efgh ijkl mnop"
 ```
 
 ### Index flags
@@ -95,9 +111,7 @@ gdeclutter reset           Wipe ~/.gdeclutter/data.db
 | `--deleted` | Also index Trash/Bin in a second pass. |
 | `--all` | `--archive` and `--deleted`. |
 
-If config is missing, Index opens the Config form first, then continues.
-
-### Analysis / Rules keys
+### Analysis / Rules keys (TUI)
 
 | Key | Action |
 |-----|--------|
@@ -107,8 +121,8 @@ If config is missing, Index opens the Config form first, then continues.
 | D | Delete (trash) |
 | C | Clear rule |
 | Tab | Toggle domain / email view (domains first) |
-| S | Save and exit |
-| Q | Quit without saving |
+| S | Save and return to menu |
+| Esc | Return to menu without saving |
 
 ## License
 

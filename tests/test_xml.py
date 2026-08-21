@@ -58,7 +58,7 @@ class XmlTests(unittest.TestCase):
         self.assertFalse(is_managed_entry(UNMANAGED))
         self.assertIn("keep@example.com", parsed[0][0])
 
-    def test_unmanaged_preserved_exactly(self) -> None:
+    def test_export_only_managed_rules(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         db_path = Path(tmp.name) / "data.db"
@@ -70,11 +70,11 @@ class XmlTests(unittest.TestCase):
             replace_filters(conn, parse_import(SAMPLE_XML))
             set_rule(conn, scope="email", identifier="news@shop.com", action="L")
             xml = build_export_xml(conn, "user@gmail.com")
-        self.assertIn(UNMANAGED, xml)
+        self.assertNotIn("keep@example.com", xml)
+        self.assertNotIn(UNMANAGED, xml)
         self.assertIn("GDeclutter/news@shop.com", xml)
         self.assertIn(MANAGED_MARKER, xml)
         self.assertIn("shouldAlways", xml)
-        # Old managed import is dropped and regenerated from rules, not copied through.
         self.assertNotIn("spam@x.com", xml)
 
     def test_label_archive_delete_generation(self) -> None:

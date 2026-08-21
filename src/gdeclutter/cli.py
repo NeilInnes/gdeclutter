@@ -9,19 +9,31 @@ import sys
 
 import click
 from rich.console import Console
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
 from gdeclutter import GDeclutterError, __version__
 from gdeclutter.config import (
     CONFIG_FIELDS,
     FIELD_LABELS,
+    INDEX_TARGETS,
     get_all,
     get_value,
     int_pref,
+    is_configured,
     seed_defaults,
+    set_value,
+    validate_config_value,
 )
 from gdeclutter.database import db_session, init_db, list_analysis_rows, reset_db
-from gdeclutter.xml_handler import DEFAULT_EXPORT_PATH, DEFAULT_IMPORT_PATH, ensure_io_dirs, export_to_path, import_from_path
+from gdeclutter.xml_handler import (
+    DEFAULT_EXPORT_PATH,
+    DEFAULT_IMPORT_PATH,
+    GMAIL_IMPORT_HINT,
+    ensure_io_dirs,
+    export_to_path,
+    import_from_path,
+)
 
 CONSOLE = Console()
 ERROR_CONSOLE = Console(stderr=True)
@@ -33,13 +45,28 @@ LICENSE_TEXT = (
 )
 
 HELP_EPILOG = f"""
-Operating modes (in typical order): config, import, index, analysis, export.
+Operating modes (in typical order): config, index, analysis, export.
 
-Config must be completed before Index. Import should happen before Analysis so
-existing Gmail filters are preserved on export.
+Config must be completed before Index. Export writes only GDeclutter-managed
+filters; import those into Gmail after deleting any existing GDeclutter_Managed
+filters, and tick "Apply new filters to existing email".
+
+Pass --no-tui on the command (or after gdeclutter) to use plain terminal output.
 
 {LICENSE_TEXT}
 """
+
+NO_TUI_HELP = "Disable the Textual UI and use plain terminal prompts/output."
+
+
+def _no_tui(local: bool = False) -> bool:
+    if local:
+        return True
+    ctx = click.get_current_context(silent=True)
+    if ctx is None:
+        return False
+    obj = ctx.find_root().obj
+    return bool(obj and obj.get("no_tui"))
 
 
 def _ensure_db() -> None:
@@ -146,6 +173,59 @@ def _load_analysis_rows(*, domain_view: bool, minimum: int, months: int, rules_o
         )
 
 
+def _index_cli(
+    months: int | None,
+    archive: bool,
+    deleted: bool,
+    index_all: bool,
+) -> None:
+    if not is_configured():
+        raise GDeclutterError(
+            "Email and App Password are not set.",
+            "Run: gdeclutter --no-tui config --email YOU@gmail.com --app-password YOUR_APP_PASSWORD",
+        )
+    if months is None:
+        months = int_pref("pref_index_months", 12)
+    if index_all:
+        archive = True
+        deleted = True
+    if not archive and not deleted:
+        target = get_value("pref_index_target", "inbox").strip().lower()
+        if target == "archive":
+            archive = True
+        elif target == "deleted":
+            deleted = True
+        elif target == "all":
+            archive = True
+            deleted = True
+
+    from gdeclutter.imap import index_mailbox
+
+    task_ids: dict[str, object] = {}
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=CONSOLE,
+    ) as progress:
+
+        def report(folder: str, done: int, total: int) -> None:
+            if folder not in task_ids:
+                task_ids[folder] = progress.add_task(folder, total=max(total, 1))
+            progress.update(task_ids[folder], completed=done, total=max(total, 1))
+
+        totals = index_mailbox(
+            months=months,
+            archive=archive,
+            deleted=deleted,
+            progress=report,
+        )
+    for folder, count in totals.items():
+        click.echo(f"{folder}: processed {count} message(s)")
+    click.echo("Indexing complete. Run: gdeclutter analysis")
+
+
 def show_main_menu() -> None:
     """Display the Textual menu when no command is passed."""
     from gdeclutter.tui.menu import MenuApp
@@ -158,6 +238,7 @@ def show_main_menu() -> None:
     context_settings={"help_option_names": ["-h", "--help"]},
     epilog=HELP_EPILOG,
 )
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
 @click.version_option(
     version=__version__,
     prog_name="GDeclutter",
@@ -165,48 +246,96 @@ def show_main_menu() -> None:
     + LICENSE_TEXT,
 )
 @click.pass_context
-def main(ctx: click.Context) -> None:
+def main(ctx: click.Context, no_tui: bool) -> None:
     """GDeclutter — a local CLI tool to index and declutter Gmail inboxes.
 
     \b
     Modes and flags:
-      config   [--print] [--json] [--show-secrets]
+      config   [--email ...] [--app-password ...] [--no-tui] [--print] [--json]
                Set Gmail credentials and analysis defaults
       import   [PATH]
                Import a Gmail mailFilters.xml export (default: import/mailFilters.xml)
-      index    [--months N] [--archive] [--deleted] [--all]
+      index    [--months N] [--archive] [--deleted] [--all] [--no-tui]
                Count senders via IMAP (resumable)
-      analysis [--email] [--minimum N] [--months N] [--csv] [--json]
-               Review senders and assign Label/Archive/Delete rules (domains by default)
-      rules    [--email] [--print] [--csv] [--json]
-               View and change existing rules (domains by default)
-      export   [--output PATH]
+      analysis [--email] [--minimum N] [--months N] [--csv] [--json] [--no-tui]
+               Review senders (TUI) or export a table (non-interactive)
+      rules    [--email] [--print] [--csv] [--json] [--no-tui]
+               View rules (TUI) or export a table (non-interactive)
+      export   [PATH]
                Write Gmail-compatible filter XML (default: export/mailFilters.xml)
-      reset
+      reset    [--yes]
                Wipe local data and start fresh
     """
+    ctx.ensure_object(dict)
+    ctx.obj["no_tui"] = no_tui
     try:
         _ensure_db()
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
     if ctx.invoked_subcommand is None:
+        if no_tui:
+            click.echo(ctx.get_help())
+            return
         show_main_menu()
 
 
 @main.command()
-@click.option("--json", "as_json", is_flag=True, help="Print configuration as JSON (non-interactive).")
-@click.option("--print", "as_table", is_flag=True, help="Print configuration as a table (non-interactive).")
-@click.option("--show-secrets", is_flag=True, help="Include the App Password in non-interactive output.")
-def config(as_json: bool, as_table: bool, show_secrets: bool) -> None:
+@click.option("--json", "as_json", is_flag=True, help="Print configuration as JSON.")
+@click.option("--print", "as_table", is_flag=True, help="Print configuration as a table.")
+@click.option("--show-secrets", is_flag=True, help="Include the App Password in output.")
+@click.option("--email", "email_value", default=None, help="Gmail address.")
+@click.option("--app-password", "app_password", default=None, help="Google App Password.")
+@click.option(
+    "--index-target",
+    type=click.Choice(INDEX_TARGETS, case_sensitive=False),
+    default=None,
+    help="Default index target: inbox, archive, deleted, or all.",
+)
+@click.option("--index-months", type=int, default=None, help="Default months to index (0 = all time).")
+@click.option("--min-emails", type=int, default=None, help="Default Analysis minimum email count.")
+@click.option("--analysis-months", type=int, default=None, help="Default Analysis window in months (0 = all time).")
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def config(
+    as_json: bool,
+    as_table: bool,
+    show_secrets: bool,
+    email_value: str | None,
+    app_password: str | None,
+    index_target: str | None,
+    index_months: int | None,
+    min_emails: int | None,
+    analysis_months: int | None,
+    no_tui: bool,
+) -> None:
     """Configure your Gmail address, App Password, and defaults."""
     try:
-        if as_json:
-            payload = {row["key"]: row["value"] for row in _config_records(show_secrets)}
-            _emit_json(payload)
-            return
-        if as_table:
-            _print_config_table(show_secrets)
+        updates: dict[str, str] = {}
+        if email_value is not None:
+            updates["email"] = email_value
+        if app_password is not None:
+            updates["app_password"] = app_password
+        if index_target is not None:
+            updates["pref_index_target"] = index_target.lower()
+        if index_months is not None:
+            updates["pref_index_months"] = str(index_months)
+        if min_emails is not None:
+            updates["pref_min_emails"] = str(min_emails)
+        if analysis_months is not None:
+            updates["pref_analysis_months"] = str(analysis_months)
+        for key, value in updates.items():
+            error = validate_config_value(key, value)
+            if error:
+                raise GDeclutterError(error)
+            set_value(key, value)
+
+        skip_tui = _no_tui(no_tui) or as_json or as_table or bool(updates)
+        if skip_tui:
+            if as_json:
+                payload = {row["key"]: row["value"] for row in _config_records(show_secrets)}
+                _emit_json(payload)
+            else:
+                _print_config_table(show_secrets)
             return
         from gdeclutter.tui.config_app import ConfigApp
 
@@ -223,16 +352,10 @@ def config(as_json: bool, as_table: bool, show_secrets: bool) -> None:
     default=None,
     type=click.Path(dir_okay=False, path_type=pathlib.Path),
 )
-def import_filters(xml_path: pathlib.Path | None) -> None:
-    """Import your current filters from a Gmail XML export."""
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def import_filters(xml_path: pathlib.Path | None, no_tui: bool) -> None:
+    """Import a Gmail filter XML export (default: import/mailFilters.xml)."""
     try:
-        click.secho(
-            "WARNING: Import stores a local copy of your filters.\n"
-            "Non-GDeclutter filters are preserved exactly on export.\n"
-            "GDeclutter-managed filters are regenerated from your rules on export.\n"
-            "Skip import and you may wipe Gmail filters you have not stored here.",
-            fg="yellow",
-        )
         path = xml_path if xml_path is not None else DEFAULT_IMPORT_PATH
         total, managed = import_from_path(path)
         click.echo(
@@ -254,9 +377,13 @@ def import_filters(xml_path: pathlib.Path | None) -> None:
 @click.option("--archive", is_flag=True, help="Index All Mail (inbox + archived) instead of Inbox only.")
 @click.option("--deleted", is_flag=True, help="Also index deleted mail in a separate pass.")
 @click.option("--all", "index_all", is_flag=True, help="Shortcut for --archive and --deleted.")
-def index(months: int | None, archive: bool, deleted: bool, index_all: bool) -> None:
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def index(months: int | None, archive: bool, deleted: bool, index_all: bool, no_tui: bool) -> None:
     """Parse your Google mailbox and count received emails/domains."""
     try:
+        if _no_tui(no_tui):
+            _index_cli(months, archive, deleted, index_all)
+            return
         from gdeclutter.tui.modes import IndexApp
 
         IndexApp(
@@ -277,6 +404,7 @@ def index(months: int | None, archive: bool, deleted: bool, index_all: bool) -> 
 @click.option("--months", type=int, default=None, help="Time window in months (0 = all time). Defaults to saved preference.")
 @click.option("--csv", "as_csv", is_flag=True, help="Output rows as CSV (non-interactive).")
 @click.option("--json", "as_json", is_flag=True, help="Output rows as JSON (non-interactive).")
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
 def analysis(
     email_view: bool,
     domain_flag: bool,
@@ -284,6 +412,7 @@ def analysis(
     months: int | None,
     as_csv: bool,
     as_json: bool,
+    no_tui: bool,
 ) -> None:
     """Analyze indexed senders and create Label, Archive, or Delete rules."""
     try:
@@ -292,7 +421,7 @@ def analysis(
         if months is None:
             months = int_pref("pref_analysis_months", 3)
         domain_view = not email_view
-        if as_csv or as_json:
+        if as_csv or as_json or _no_tui(no_tui):
             rows = _load_analysis_rows(
                 domain_view=domain_view,
                 minimum=minimum,
@@ -301,8 +430,10 @@ def analysis(
             )
             if as_json:
                 _emit_json(_analysis_records(rows))
-            else:
+            elif as_csv:
                 _emit_csv(rows)
+            else:
+                _print_sender_table(rows, "GDeclutter analysis")
             return
         from gdeclutter.tui.app import AnalysisApp
 
@@ -318,11 +449,19 @@ def analysis(
 @click.option("--print", "as_table", is_flag=True, help="Print rules as a table (non-interactive).")
 @click.option("--email", "email_view", is_flag=True, help="Show email rules instead of domain rules.")
 @click.option("--domain", "domain_flag", is_flag=True, help="Show domain rules (default).")
-def rules(as_csv: bool, as_json: bool, as_table: bool, email_view: bool, domain_flag: bool) -> None:
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def rules(
+    as_csv: bool,
+    as_json: bool,
+    as_table: bool,
+    email_view: bool,
+    domain_flag: bool,
+    no_tui: bool,
+) -> None:
     """View and modify currently configured rules."""
     try:
         domain_view = not email_view
-        if as_csv or as_json or as_table:
+        if as_csv or as_json or as_table or _no_tui(no_tui):
             rows = _load_analysis_rows(
                 domain_view=domain_view,
                 minimum=0,
@@ -345,49 +484,44 @@ def rules(as_csv: bool, as_json: bool, as_table: bool, email_view: bool, domain_
 
 
 @main.command()
-@click.option(
-    "--output",
-    "output_path",
+@click.argument(
+    "xml_path",
+    required=False,
+    default=None,
     type=click.Path(dir_okay=False, path_type=pathlib.Path),
-    default=DEFAULT_EXPORT_PATH,
-    show_default=True,
-    help="Where to write the Gmail filter XML.",
 )
-def export(output_path: pathlib.Path) -> None:
-    """Export filters into Gmail's XML import format."""
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def export(xml_path: pathlib.Path | None, no_tui: bool) -> None:
+    """Export GDeclutter-managed filters as Gmail XML (default: export/mailFilters.xml)."""
     try:
+        path = xml_path if xml_path is not None else DEFAULT_EXPORT_PATH
         email = get_value("email", "").strip() or "user@gmail.com"
-        export_to_path(output_path, email)
-        click.echo(f"Wrote filters to {output_path}")
-        click.echo("In Gmail: See all settings → Filters and Blocked Addresses → Import filters.")
+        export_to_path(path, email)
+        click.echo(f"Wrote GDeclutter-managed filters to {path}")
+        click.echo(GMAIL_IMPORT_HINT)
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
 
 
 @main.command()
-def reset() -> None:
+@click.option("--yes", "assume_yes", is_flag=True, help="Do not prompt for confirmation.")
+@click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
+def reset(assume_yes: bool, no_tui: bool) -> None:
     """Reset the database and clear all keys/passwords."""
     try:
-        from textual.app import App
-        from gdeclutter.tui.common import CSS_PATH
-        from gdeclutter.tui.dialogs import ConfirmScreen
+        if not assume_yes:
+            if _no_tui(no_tui):
+                if not click.confirm(
+                    "Are you sure you want to completely reset GDeclutter? This will wipe all data."
+                ):
+                    click.echo("Reset cancelled.")
+                    return
+            else:
+                from gdeclutter.tui.dialogs import ResetApp
 
-        class ResetApp(App[bool]):
-            CSS_PATH = CSS_PATH
-
-            def on_mount(self) -> None:
-                self.push_screen(
-                    ConfirmScreen(
-                        "Reset GDeclutter?",
-                        "This wipes the local database, including credentials, index data, and rules.",
-                        ok_label="Reset",
-                    ),
-                    self.exit,
-                )
-
-        if not ResetApp().run():
-            return
+                if not ResetApp().run():
+                    return
         reset_db()
         init_db()
         seed_defaults()

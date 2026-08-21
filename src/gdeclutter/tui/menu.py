@@ -11,7 +11,7 @@ from textual.widgets.option_list import Option
 
 from gdeclutter import __version__
 from gdeclutter.config import int_pref, is_configured, seed_defaults
-from gdeclutter.database import has_imported_filters, has_indexed, init_db, reset_db
+from gdeclutter.database import has_indexed, init_db, reset_db
 from gdeclutter.tui.common import CSS_PATH
 from gdeclutter.tui.config_app import ConfigScreen
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
@@ -134,14 +134,6 @@ class MenuScreen(Screen):
             )
             return
         if choice == "export":
-            if not has_imported_filters():
-                self.app.push_screen(
-                    AlertScreen(
-                        "No Gmail filters imported.",
-                        "Import your Gmail filter export first so existing filters are preserved.",
-                    )
-                )
-                return
             self.app.push_screen(ExportScreen())
             return
         if choice == "reset":

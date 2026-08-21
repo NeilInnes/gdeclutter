@@ -130,6 +130,26 @@ def set_uid(folder: str, uid: int, conn: Optional[sqlite3.Connection] = None) ->
     set_value(uid_key(folder), str(uid), conn=conn)
 
 
+def validate_config_value(key: str, value: str) -> Optional[str]:
+    """Return an error message if the value is invalid, otherwise None."""
+    if key == "app_password":
+        value = value.replace(" ", "")
+    else:
+        value = value.strip()
+    if key == "email" and value and "@" not in value:
+        return "Enter a valid email address (must contain @)."
+    if key == "pref_index_target" and value.lower() not in INDEX_TARGETS:
+        return f"Index target must be one of: {', '.join(INDEX_TARGETS)}."
+    if key in {"pref_index_months", "pref_min_emails", "pref_analysis_months"}:
+        try:
+            number = int(value)
+        except ValueError:
+            return "Enter a whole number (0 or greater)."
+        if number < 0:
+            return "Enter a whole number (0 or greater)."
+    return None
+
+
 def int_pref(key: str, default: int) -> int:
     raw = get_value(key, str(default)).strip()
     try:

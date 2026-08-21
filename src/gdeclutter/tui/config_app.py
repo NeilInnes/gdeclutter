@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Optional
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -17,6 +17,7 @@ from gdeclutter.config import (
     INDEX_TARGETS,
     get_all,
     set_value,
+    validate_config_value,
 )
 from gdeclutter.tui.common import CSS_PATH, leave_mode
 
@@ -196,7 +197,7 @@ class ConfigScreen(Screen):
     def _apply_edit(self, key: str, value: Optional[str]) -> None:
         if value is None:
             return
-        error = _validate(key, value)
+        error = validate_config_value(key, value)
         if error:
             self.notify(error, severity="error")
             return
@@ -209,7 +210,7 @@ class ConfigScreen(Screen):
         self._refresh_list()
 
     def action_save_and_exit(self) -> None:
-        error = _validate("email", self.values.get("email", ""))
+        error = validate_config_value("email", self.values.get("email", ""))
         if error and self.values.get("email", "").strip():
             self.notify(error, severity="error")
             return
@@ -226,22 +227,3 @@ class ConfigApp(App[bool]):
 
     def get_default_screen(self) -> Screen:
         return ConfigScreen()
-
-
-def _validate(key: str, value: str) -> Optional[str]:
-    if key == "app_password":
-        value = value.replace(" ", "")
-    else:
-        value = value.strip()
-    if key == "email" and value and "@" not in value:
-        return "Enter a valid email address (must contain @)."
-    if key == "pref_index_target" and value.lower() not in INDEX_TARGETS:
-        return f"Index target must be one of: {', '.join(INDEX_TARGETS)}."
-    if key in {"pref_index_months", "pref_min_emails", "pref_analysis_months"}:
-        try:
-            number = int(value)
-        except ValueError:
-            return "Enter a whole number (0 or greater)."
-        if number < 0:
-            return "Enter a whole number (0 or greater)."
-    return None

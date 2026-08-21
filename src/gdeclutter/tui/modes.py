@@ -20,15 +20,16 @@ from gdeclutter.tui.dialogs import AlertScreen
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
     DEFAULT_IMPORT_PATH,
+    GMAIL_IMPORT_HINT,
     export_to_path,
     import_from_path,
 )
 
 IMPORT_WARNING = (
-    "Import stores a local copy of your Gmail filters.\n"
-    "Non-GDeclutter filters are preserved exactly on export.\n"
-    "GDeclutter-managed filters are regenerated from your rules.\n\n"
-    "Export filters first in Gmail: See all settings → Filters and Blocked Addresses → Export."
+    "Optional: load a Gmail filter export so GDeclutter can see existing filters.\n"
+    "Export only writes GDeclutter-managed rules — your other Gmail filters stay in Gmail.\n\n"
+    "When you later import GDeclutter XML into Gmail, delete old GDeclutter_Managed\n"
+    "filters first, then tick \"Apply new filters to existing email\"."
 )
 
 
@@ -90,8 +91,8 @@ class ExportScreen(ModalScreen[None]):
         with Vertical(id="dialog"):
             yield Label("Export Gmail filters")
             yield Static(
-                "Writes an XML file you can import in Gmail:\n"
-                "See all settings → Filters and Blocked Addresses → Import filters.",
+                "Writes only GDeclutter-managed filters.\n"
+                "Your other Gmail rules are not included — Gmail lets you choose which to import.",
                 id="alert-body",
             )
             yield Label("Output path")
@@ -129,8 +130,7 @@ class ExportScreen(ModalScreen[None]):
         app.push_screen(
             AlertScreen(
                 "Export complete",
-                f"Wrote filters to {path}\n"
-                "In Gmail: See all settings → Filters and Blocked Addresses → Import filters.",
+                f"Wrote filters to {path}\n\n{GMAIL_IMPORT_HINT}",
             )
         )
 

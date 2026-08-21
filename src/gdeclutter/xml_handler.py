@@ -12,7 +12,6 @@ from gdeclutter import GDeclutterError
 from gdeclutter.database import (
     db_session,
     list_managed_rules_for_export,
-    list_unmanaged_filters,
     replace_filters,
 )
 
@@ -185,10 +184,18 @@ def _xml_escape(text: str) -> str:
 
 
 def build_export_xml(conn, author_email: str) -> str:
-    unmanaged = list_unmanaged_filters(conn)
+    """Build a Gmail filter XML containing only GDeclutter-managed rules."""
     rules = list_managed_rules_for_export(conn)
     managed = generate_managed_entries(rules, author_email)
-    return wrap_feed([*unmanaged, *managed], author_email)
+    return wrap_feed(managed, author_email)
+
+
+GMAIL_IMPORT_HINT = (
+    "In Gmail, delete any existing filters that mention {GDeclutter_Managed}, then:\n"
+    "See all settings → Filters and Blocked Addresses → Import filters.\n"
+    "Select the GDeclutter filters, and tick \"Apply new filters to existing email\" "
+    "(recommended so current mail is labelled, archived, or deleted too)."
+)
 
 
 def ensure_io_dirs() -> None:

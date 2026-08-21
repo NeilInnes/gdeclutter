@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
@@ -82,3 +82,19 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "ok")
+
+
+class ResetApp(App[bool]):
+    """Standalone confirmation when `gdeclutter reset` is run from the shell."""
+
+    CSS_PATH = CSS_PATH
+
+    def on_mount(self) -> None:
+        self.push_screen(
+            ConfirmScreen(
+                "Reset GDeclutter?",
+                "This wipes the local database, including credentials, index data, and rules.",
+                ok_label="Reset",
+            ),
+            self.exit,
+        )

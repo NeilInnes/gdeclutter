@@ -143,7 +143,8 @@ def connect(email_address: str, app_password: str) -> imaplib.IMAP4_SSL:
         raise GDeclutterError(
             "Gmail login failed.",
             "Use your Gmail address and a Google App Password (not your normal password).\n"
-            "Create one at https://myaccount.google.com/apppasswords after enabling 2-Step Verification.\n"
+            "Google only issues App Passwords if 2-Step Verification is on.\n"
+            "Create one at https://myaccount.google.com/apppasswords\n"
             "Also enable IMAP: Gmail → See all settings → Forwarding and POP/IMAP.",
         ) from e
     except (OSError, ssl.SSLError) as e:
