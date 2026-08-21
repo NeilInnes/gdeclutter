@@ -11,7 +11,7 @@ from textual.widgets.option_list import Option
 
 from gdeclutter import __version__
 from gdeclutter.config import int_pref, is_configured, seed_defaults
-from gdeclutter.database import has_indexed, init_db, reset_db
+from gdeclutter.database import has_indexed, init_db, reset_db, reset_index
 from gdeclutter.tui.common import CSS_PATH
 from gdeclutter.tui.config_app import ConfigScreen
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
@@ -32,7 +32,8 @@ MENU_ITEMS = (
     ("analysis", "Analysis"),
     ("rules", "Rules"),
     ("export", "Export"),
-    ("reset", "Reset"),
+    ("reset-index", "Reset index"),
+    ("reset", "Reset all"),
     ("exit", "Exit"),
 )
 
@@ -45,8 +46,9 @@ class MenuScreen(Screen):
         Binding("4", "pick('analysis')", "Analysis", show=False, priority=True),
         Binding("5", "pick('rules')", "Rules", show=False, priority=True),
         Binding("6", "pick('export')", "Export", show=False, priority=True),
-        Binding("7", "pick('reset')", "Reset", show=False, priority=True),
-        Binding("8", "pick('exit')", "Exit", show=False, priority=True),
+        Binding("7", "pick('reset-index')", "Reset index", show=False, priority=True),
+        Binding("8", "pick('reset')", "Reset all", show=False, priority=True),
+        Binding("9", "pick('exit')", "Exit", show=False, priority=True),
         Binding("q", "pick('exit')", "Exit", show=False, priority=True),
         Binding("escape", "pick('exit')", "Exit", show=False, priority=True),
     ]
@@ -63,7 +65,7 @@ class MenuScreen(Screen):
                     ],
                     id="menu-choices",
                 )
-                yield Static("↑↓  Enter  ·  1–8 shortcut  ·  Esc quit", id="menu-hint")
+                yield Static("↑↓  Enter  ·  1–9 shortcut  ·  Esc quit", id="menu-hint")
         yield Static(
             "Neil Innes  ·  MIT License  ·  Copyright (c) 2026",
             id="legal-footer",
@@ -136,6 +138,17 @@ class MenuScreen(Screen):
         if choice == "export":
             self.app.push_screen(ExportScreen())
             return
+        if choice == "reset-index":
+            self.app.push_screen(
+                ConfirmScreen(
+                    "Reset index?",
+                    "Clears indexed senders, counts, resume position, and rules.\n"
+                    "Credentials, settings, and imported filters are kept.",
+                    ok_label="Reset index",
+                ),
+                self._after_reset_index_confirm,
+            )
+            return
         if choice == "reset":
             self.app.push_screen(
                 ConfirmScreen(
@@ -149,6 +162,18 @@ class MenuScreen(Screen):
     def _after_index_config_alert(self, confirmed: bool) -> None:
         if confirmed:
             self.app.push_screen(ConfigScreen())
+
+    def _after_reset_index_confirm(self, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        reset_index()
+        seed_defaults()
+        self.app.push_screen(
+            AlertScreen(
+                "Index reset",
+                "Indexed mail and rules were cleared. Config is unchanged. Run Index again.",
+            )
+        )
 
     def _after_reset_confirm(self, confirmed: bool) -> None:
         if not confirmed:

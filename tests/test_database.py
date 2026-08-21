@@ -101,6 +101,36 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(cutoff_year_month(12, date(2026, 8, 21)), "2025-09")
         self.assertIsNone(cutoff_year_month(0))
 
+    def test_reset_index_keeps_config(self) -> None:
+        from gdeclutter.config import set_uid
+        from gdeclutter.database import count_rules, count_senders, reset_index
+
+        set_value("email", "user@gmail.com")
+        set_value("app_password", "secretpass")
+        set_value("pref_min_emails", "3")
+        set_uid("INBOX", 99)
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "news@shop.com", "shop.com", now)
+            set_rule(conn, scope="email", identifier="news@shop.com", action="L")
+            replace_filters(conn, [("<entry>keep</entry>", 0)])
+            self.assertGreater(count_senders(conn), 0)
+            self.assertGreater(count_rules(conn), 0)
+
+        reset_index()
+        seed_defaults()
+
+        self.assertEqual(get_value("email"), "user@gmail.com")
+        self.assertEqual(get_value("app_password"), "secretpass")
+        self.assertEqual(get_value("pref_min_emails"), "3")
+        self.assertEqual(get_value("state_uid_INBOX"), "")
+        with db_session() as conn:
+            self.assertEqual(count_senders(conn), 0)
+            self.assertEqual(count_rules(conn), 0)
+            rows = conn.execute("SELECT raw_xml_entry FROM filters").fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["raw_xml_entry"], "<entry>keep</entry>")
+
     def test_reset_db(self) -> None:
         self.assertTrue(self.db_path.exists())
         self.assertTrue(reset_db())

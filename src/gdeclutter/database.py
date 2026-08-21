@@ -137,6 +137,15 @@ def reset_db(db_path: Optional[pathlib.Path] = None) -> bool:
     return False
 
 
+def reset_index(db_path: Optional[pathlib.Path] = None) -> None:
+    """Clear indexed mail, stats, rules, and IMAP resume UIDs. Keep config and filters."""
+    with db_session(db_path) as conn:
+        conn.execute("DELETE FROM monthly_stats")
+        conn.execute("DELETE FROM rules")
+        conn.execute("DELETE FROM senders")
+        conn.execute("DELETE FROM config_state WHERE key LIKE 'state_uid_%'")
+
+
 def domain_placeholder(domain: str) -> str:
     return f"@{domain.lower()}"
 

@@ -25,7 +25,7 @@ from gdeclutter.config import (
     set_value,
     validate_config_value,
 )
-from gdeclutter.database import db_session, init_db, list_analysis_rows, reset_db
+from gdeclutter.database import db_session, init_db, list_analysis_rows, reset_db, reset_index
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
     DEFAULT_IMPORT_PATH,
@@ -263,8 +263,8 @@ def main(ctx: click.Context, no_tui: bool) -> None:
                View rules (TUI) or export a table (non-interactive)
       export   [PATH]
                Write Gmail-compatible filter XML (default: export/mailFilters.xml)
-      reset    [--yes]
-               Wipe local data and start fresh
+      reset    [--index] [--yes]
+               Wipe local data (--index keeps credentials and settings)
     """
     ctx.ensure_object(dict)
     ctx.obj["no_tui"] = no_tui
@@ -505,23 +505,37 @@ def export(xml_path: pathlib.Path | None, no_tui: bool) -> None:
 
 
 @main.command()
+@click.option(
+    "--index",
+    "index_only",
+    is_flag=True,
+    help="Clear indexed mail, stats, and rules only. Keep credentials and settings.",
+)
 @click.option("--yes", "assume_yes", is_flag=True, help="Do not prompt for confirmation.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
-def reset(assume_yes: bool, no_tui: bool) -> None:
-    """Reset the database and clear all keys/passwords."""
+def reset(index_only: bool, assume_yes: bool, no_tui: bool) -> None:
+    """Reset local data. Default wipes everything; --index keeps config."""
     try:
         if not assume_yes:
             if _no_tui(no_tui):
-                if not click.confirm(
-                    "Are you sure you want to completely reset GDeclutter? This will wipe all data."
-                ):
+                prompt = (
+                    "Reset the index? This clears senders, counts, and rules, but keeps config."
+                    if index_only
+                    else "Are you sure you want to completely reset GDeclutter? This will wipe all data."
+                )
+                if not click.confirm(prompt):
                     click.echo("Reset cancelled.")
                     return
             else:
                 from gdeclutter.tui.dialogs import ResetApp
 
-                if not ResetApp().run():
+                if not ResetApp(index_only=index_only).run():
                     return
+        if index_only:
+            reset_index()
+            seed_defaults()
+            click.echo("Index reset. Credentials and settings were kept. Run Index again.")
+            return
         reset_db()
         init_db()
         seed_defaults()

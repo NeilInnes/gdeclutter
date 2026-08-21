@@ -18,6 +18,8 @@ from gdeclutter.database import db_session, record_message, _shift_month
 IMAP_HOST = "imap.gmail.com"
 IMAP_PORT = 993
 BATCH_COMMIT = 50
+# UIDs per IMAP FETCH. 100 is conservative for Gmail; try 200–500 if you want more speed.
+FETCH_BATCH_SIZE = 500
 
 ProgressFn = Callable[[str, int, int], None]
 CancelFn = Callable[[], bool]
@@ -194,24 +196,84 @@ def _search_uids(imap: imaplib.IMAP4, last_uid: Optional[int], months: int) -> l
     return uids
 
 
-def _fetch_headers(imap: imaplib.IMAP4, uid: int) -> tuple[str, str]:
-    typ, data = imap.uid(
-        "FETCH",
-        str(uid),
-        "(BODY.PEEK[HEADER.FIELDS (FROM DATE)])",
-    )
-    if typ != "OK" or not data:
-        return "", ""
-    raw = b""
-    for item in data:
-        if isinstance(item, tuple) and len(item) >= 2:
-            raw = item[1]
-            break
-    if not raw:
-        return "", ""
-    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+_UID_IN_FETCH = re.compile(rb"\bUID\s+(\d+)\b", re.IGNORECASE)
+
+
+def _chunks(values: list[int], size: int) -> Iterable[list[int]]:
+    size = max(int(size), 1)
+    for i in range(0, len(values), size):
+        yield values[i : i + size]
+
+
+def _headers_from_raw(raw: object) -> tuple[str, str]:
+    if isinstance(raw, (bytes, bytearray)):
+        text = bytes(raw).decode("utf-8", errors="replace")
+    else:
+        text = str(raw)
     parsed = HeaderParser().parsestr(text)
     return parsed.get("From", ""), parsed.get("Date", "")
+
+
+def _parse_fetch_headers(
+    data,
+    expected_uids: Optional[list[int]] = None,
+) -> dict[int, tuple[str, str]]:
+    """Parse imaplib UID FETCH data into {uid: (From, Date)}."""
+    results: dict[int, tuple[str, str]] = {}
+    ordered: list[tuple[str, str]] = []
+    if not data:
+        return results
+    for item in data:
+        if not isinstance(item, tuple) or len(item) < 2:
+            continue
+        meta, raw = item[0], item[1]
+        if raw in (None, b"", ""):
+            continue
+        if isinstance(meta, (bytes, bytearray)):
+            meta_bytes = bytes(meta)
+        else:
+            meta_bytes = str(meta).encode("utf-8", errors="replace")
+        headers = _headers_from_raw(raw)
+        match = _UID_IN_FETCH.search(meta_bytes)
+        if match:
+            results[int(match.group(1))] = headers
+        else:
+            ordered.append(headers)
+    if expected_uids and not results and ordered:
+        for uid, headers in zip(expected_uids, ordered):
+            results[uid] = headers
+    return results
+
+
+def _fetch_headers(imap: imaplib.IMAP4, uid: int) -> tuple[str, str]:
+    fetched = _fetch_headers_batch(imap, [uid])
+    return fetched.get(uid, ("", ""))
+
+
+def _fetch_headers_batch(imap: imaplib.IMAP4, uids: list[int]) -> dict[int, tuple[str, str]]:
+    """FETCH From/Date headers for many UIDs in one IMAP command."""
+    empty = {uid: ("", "") for uid in uids}
+    if not uids:
+        return empty
+    uid_set = ",".join(str(uid) for uid in uids)
+    try:
+        typ, data = imap.uid(
+            "FETCH",
+            uid_set,
+            "(BODY.PEEK[HEADER.FIELDS (FROM DATE)])",
+        )
+    except Exception:
+        typ, data = "NO", None
+    if typ == "OK":
+        parsed = _parse_fetch_headers(data, expected_uids=uids)
+        if parsed or len(uids) == 1:
+            empty.update(parsed)
+            return empty
+    if len(uids) == 1:
+        return empty
+    for uid in uids:
+        empty[uid] = _fetch_headers(imap, uid)
+    return empty
 
 
 def index_mailbox(
@@ -276,30 +338,33 @@ def _index_folder(
 
     with db_session() as conn:
         try:
-            for uid in uids:
+            for batch in _chunks(uids, FETCH_BATCH_SIZE):
                 if should_cancel and should_cancel():
                     conn.commit()
                     raise IndexCancelled(
                         f"Indexing stopped after {processed} message(s) in {folder}. Progress was saved.",
                         "Run Index again to resume from the last UID.",
                     )
-                from_raw, date_raw = _fetch_headers(imap, uid)
-                addr, domain = parse_from_header(from_raw)
-                msg_dt = parse_date_header(date_raw)
-                if cutoff_dt and msg_dt.date() < cutoff_dt.date():
+                headers = _fetch_headers_batch(imap, batch)
+                for uid in batch:
+                    if should_cancel and should_cancel():
+                        conn.commit()
+                        raise IndexCancelled(
+                            f"Indexing stopped after {processed} message(s) in {folder}. Progress was saved.",
+                            "Run Index again to resume from the last UID.",
+                        )
+                    from_raw, date_raw = headers.get(uid, ("", ""))
+                    addr, domain = parse_from_header(from_raw)
+                    msg_dt = parse_date_header(date_raw)
+                    if not (cutoff_dt and msg_dt.date() < cutoff_dt.date()):
+                        if addr and addr != user_email:
+                            record_message(conn, addr, domain, msg_dt)
                     set_uid(folder, uid, conn=conn)
                     processed += 1
+                    if processed % BATCH_COMMIT == 0:
+                        conn.commit()
                     if progress:
                         progress(folder, processed, total)
-                    continue
-                if addr and addr != user_email:
-                    record_message(conn, addr, domain, msg_dt)
-                set_uid(folder, uid, conn=conn)
-                processed += 1
-                if processed % BATCH_COMMIT == 0:
-                    conn.commit()
-                if progress:
-                    progress(folder, processed, total)
         except KeyboardInterrupt:
             conn.commit()
             raise GDeclutterError(

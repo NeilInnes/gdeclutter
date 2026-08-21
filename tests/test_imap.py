@@ -9,6 +9,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from gdeclutter import GDeclutterError
 from gdeclutter.imap import (
+    FETCH_BATCH_SIZE,
+    _parse_fetch_headers,
     parse_date_header,
     parse_from_header,
     parse_list_folders,
@@ -70,6 +72,28 @@ class ImapTests(unittest.TestCase):
         )
         folders = parse_list_folders(imap)
         self.assertEqual(folders, ["INBOX", "[Gmail]/All Mail", "[Gmail]/Trash"])
+
+    def test_batch_size_default(self) -> None:
+        self.assertEqual(FETCH_BATCH_SIZE, 100)
+
+    def test_parse_fetch_headers_batch(self) -> None:
+        data = [
+            (
+                b"1 (UID 101 BODY[HEADER.FIELDS (FROM DATE)] {40}",
+                b"From: News <news@shop.com>\r\nDate: Fri, 21 Aug 2026 12:00:00 +0000\r\n\r\n",
+            ),
+            b")",
+            (
+                b"2 (UID 102 BODY[HEADER.FIELDS (FROM DATE)] {28}",
+                b"From: deals@shop.com\r\n\r\n",
+            ),
+            b")",
+        ]
+        parsed = _parse_fetch_headers(data)
+        self.assertEqual(parsed[101][0], "News <news@shop.com>")
+        self.assertIn("21 Aug 2026", parsed[101][1])
+        self.assertEqual(parsed[102][0], "deals@shop.com")
+        self.assertEqual(parsed[102][1], "")
 
 
 if __name__ == "__main__":

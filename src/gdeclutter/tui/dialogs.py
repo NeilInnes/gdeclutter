@@ -89,7 +89,22 @@ class ResetApp(App[bool]):
 
     CSS_PATH = CSS_PATH
 
+    def __init__(self, *, index_only: bool = False) -> None:
+        super().__init__()
+        self._index_only = index_only
+
     def on_mount(self) -> None:
+        if self._index_only:
+            self.push_screen(
+                ConfirmScreen(
+                    "Reset index?",
+                    "Clears indexed senders, counts, resume position, and rules.\n"
+                    "Credentials, settings, and imported filters are kept.",
+                    ok_label="Reset index",
+                ),
+                self.exit,
+            )
+            return
         self.push_screen(
             ConfirmScreen(
                 "Reset GDeclutter?",

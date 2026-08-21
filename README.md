@@ -77,6 +77,7 @@ gdeclutter index                IMAP index
 gdeclutter analysis             Textual analysis (or table/CSV/JSON with --no-tui)
 gdeclutter rules                Textual rules (or table/CSV/JSON with --no-tui)
 gdeclutter export [PATH]        Write GDeclutter XML (default: export/mailFilters.xml)
+gdeclutter reset --index        Clear indexed mail and rules; keep config
 gdeclutter reset                Wipe ~/.gdeclutter/data.db (asks for confirmation)
 ```
 
@@ -110,6 +111,8 @@ gdeclutter --no-tui config --email you@gmail.com --app-password "abcd efgh ijkl 
 | `--archive` | Index `[Gmail]/All Mail` instead of Inbox (inbox + archived, no double-count). |
 | `--deleted` | Also index Trash/Bin in a second pass. |
 | `--all` | `--archive` and `--deleted`. |
+
+Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gdeclutter/imap.py`). Raise that value (200–500) if you want to try faster indexing.
 
 ### Analysis / Rules keys (TUI)
 
