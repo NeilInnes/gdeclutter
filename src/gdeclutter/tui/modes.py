@@ -27,8 +27,8 @@ from gdeclutter.xml_handler import (
 )
 
 IMPORT_WARNING = (
-    "Optional: load a Gmail filter export so GDeclutter can see existing filters.\n"
-    "Export only writes GDeclutter-managed rules — your other Gmail filters stay in Gmail.\n\n"
+    "Optional: load a Gmail filter export so GDeclutter can restore GDeclutter_Managed rules.\n"
+    "Your other Gmail filters are stored locally but are not written back on export.\n\n"
     "When you later import GDeclutter XML into Gmail, delete old GDeclutter_Managed\n"
     "filters first, then tick \"Apply new filters to existing email\"."
 )
@@ -94,7 +94,7 @@ class ImportScreen(ModalScreen[None]):
     def _import(self) -> None:
         raw = self.query_one("#path", Input).value.strip() or str(DEFAULT_IMPORT_PATH)
         try:
-            total, managed = import_from_path(pathlib.Path(raw).expanduser())
+            total, managed, restored = import_from_path(pathlib.Path(raw).expanduser())
         except GDeclutterError as exc:
             self.app.push_screen(AlertScreen(exc.message, exc.remedy))
             return
@@ -103,7 +103,8 @@ class ImportScreen(ModalScreen[None]):
         app.push_screen(
             AlertScreen(
                 "Import complete",
-                f"Imported {total} filter(s) from {raw}\n({managed} already managed by GDeclutter).",
+                f"Imported {total} filter(s) from {raw}\n"
+                f"{managed} GDeclutter-managed; restored {restored} rule(s).",
             )
         )
 

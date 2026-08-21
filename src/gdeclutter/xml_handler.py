@@ -13,6 +13,7 @@ from gdeclutter.database import (
     db_session,
     list_managed_rules_for_export,
     replace_filters,
+    set_rule,
 )
 
 ATOM_NS = "http://www.w3.org/2005/Atom"
@@ -24,6 +25,8 @@ DEFAULT_IMPORT_PATH = pathlib.Path("import") / "mailFilters.xml"
 DEFAULT_EXPORT_PATH = pathlib.Path("export") / "mailFilters.xml"
 
 ENTRY_RE = re.compile(r"<entry\b[^>]*>.*?</entry>", re.DOTALL | re.IGNORECASE)
+FROM_OR_RE = re.compile(r"\s+OR\s+", re.IGNORECASE)
+PROP_TAG_RE = re.compile(r"<apps:property\b([^>]*)/?>", re.IGNORECASE)
 
 ET.register_namespace("", ATOM_NS)
 ET.register_namespace("apps", APPS_NS)
@@ -36,6 +39,87 @@ def extract_entries(xml_text: str) -> list[str]:
 
 def is_managed_entry(raw_entry: str) -> bool:
     return MANAGED_MARKER in raw_entry
+
+
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def entry_properties(raw_entry: str) -> dict[str, str]:
+    """Read apps:property name/value pairs from a raw <entry> blob."""
+    props: dict[str, str] = {}
+    try:
+        wrapped = f"<feed xmlns='{ATOM_NS}' xmlns:apps='{APPS_NS}'>{raw_entry}</feed>"
+        root = ET.fromstring(wrapped)
+        for el in root.iter():
+            if _local_tag(el.tag) != "property":
+                continue
+            name = el.get("name")
+            if name:
+                props[name] = el.get("value") or ""
+    except ET.ParseError:
+        props = {}
+    if props:
+        return props
+    for match in PROP_TAG_RE.finditer(raw_entry):
+        attrs = match.group(1)
+        name_m = re.search(r"name=['\"]([^'\"]+)['\"]", attrs, re.I)
+        value_m = re.search(r"value=['\"]([^'\"]*)['\"]", attrs, re.I)
+        if name_m:
+            props[name_m.group(1)] = value_m.group(1) if value_m else ""
+    return props
+
+
+def split_from_value(value: str) -> list[str]:
+    """Split a Gmail 'from' property, including batched 'a OR b' delete filters."""
+    text = value.strip().strip("()").strip()
+    if not text:
+        return []
+    return [part.strip().strip("\"'").lower() for part in FROM_OR_RE.split(text) if part.strip()]
+
+
+def _scope_and_identifier(from_value: str) -> tuple[str, str] | None:
+    ident = from_value.strip().lower()
+    if not ident:
+        return None
+    if "@" in ident:
+        if ident.startswith("@") or ident.endswith("@"):
+            return None
+        return "email", ident
+    return "domain", ident.lstrip("@")
+
+
+def rules_from_managed_entries(raw_entries: Iterable[str]) -> list[tuple[str, str, str]]:
+    """Turn GDeclutter_Managed filter XML into (scope, identifier, action) rules.
+
+    Later entries win if the same sender appears more than once.
+    """
+    found: dict[tuple[str, str], str] = {}
+    for raw in raw_entries:
+        if not is_managed_entry(raw):
+            continue
+        props = entry_properties(raw)
+        from_value = props.get("from", "")
+        label = props.get("label", "").strip()
+        trash = props.get("shouldTrash", "").lower() == "true"
+        archive = props.get("shouldArchive", "").lower() == "true"
+        if trash:
+            action = "D"
+        elif archive:
+            action = "A"
+        elif label.lower().startswith("gdeclutter/"):
+            action = "L"
+        else:
+            continue
+        identifiers = split_from_value(from_value)
+        if not identifiers and label.lower().startswith("gdeclutter/"):
+            identifiers = [label.split("/", 1)[1].strip().lower()]
+        for ident in identifiers:
+            parsed = _scope_and_identifier(ident)
+            if parsed is None:
+                continue
+            found[parsed] = action
+    return [(scope, identifier, action) for (scope, identifier), action in found.items()]
 
 
 def parse_import(xml_text: str) -> list[tuple[str, int]]:
@@ -204,8 +288,8 @@ def ensure_io_dirs() -> None:
     DEFAULT_EXPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
-def import_from_path(path: pathlib.Path) -> tuple[int, int]:
-    """Import a Gmail filter XML file. Returns (total_entries, managed_count)."""
+def import_from_path(path: pathlib.Path) -> tuple[int, int, int]:
+    """Import a Gmail filter XML file. Returns (total_entries, managed_count, rules_restored)."""
     if not path.is_file():
         raise GDeclutterError(
             f"Could not find filter export {path}.",
@@ -227,8 +311,11 @@ def import_from_path(path: pathlib.Path) -> tuple[int, int]:
         )
     with db_session() as conn:
         replace_filters(conn, entries)
+        restored = rules_from_managed_entries(raw for raw, flag in entries if flag)
+        for scope, identifier, action in restored:
+            set_rule(conn, scope=scope, identifier=identifier, action=action)
     managed = sum(flag for _, flag in entries)
-    return len(entries), managed
+    return len(entries), managed, len(restored)
 
 
 def export_to_path(path: pathlib.Path, author_email: str) -> None:

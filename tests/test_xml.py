@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from gdeclutter.database import db_session, init_db, replace_filters, set_rule
+from gdeclutter.database import db_session, init_db, list_analysis_rows, replace_filters, set_rule
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
     DEFAULT_IMPORT_PATH,
@@ -17,8 +17,10 @@ from gdeclutter.xml_handler import (
     ensure_io_dirs,
     extract_entries,
     generate_managed_entries,
+    import_from_path,
     is_managed_entry,
     parse_import,
+    rules_from_managed_entries,
 )
 import gdeclutter.database as database
 
@@ -92,6 +94,56 @@ class XmlTests(unittest.TestCase):
         self.assertIn('name="shouldTrash"', joined)
         self.assertIn("d1@z.com OR d2@z.com", joined)
         self.assertIn(f"{{{MANAGED_MARKER}}}", joined)
+
+    def test_rules_from_managed_entries(self) -> None:
+        rules = [
+            {"action": "L", "rule_scope": "email", "email_address": "a@x.com", "domain": "x.com"},
+            {"action": "A", "rule_scope": "domain", "email_address": "@y.com", "domain": "y.com"},
+            {"action": "D", "rule_scope": "email", "email_address": "d1@z.com", "domain": "z.com"},
+            {"action": "D", "rule_scope": "email", "email_address": "d2@z.com", "domain": "z.com"},
+        ]
+        entries = generate_managed_entries(rules, "user@gmail.com")
+        restored = {(scope, ident, action) for scope, ident, action in rules_from_managed_entries(entries)}
+        self.assertIn(("email", "a@x.com", "L"), restored)
+        self.assertIn(("domain", "y.com", "A"), restored)
+        self.assertIn(("email", "d1@z.com", "D"), restored)
+        self.assertIn(("email", "d2@z.com", "D"), restored)
+        self.assertEqual(len(restored), 4)
+
+    def test_import_populates_rules(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = Path(tmp.name) / "data.db"
+        orig = database.DB_PATH
+        database.DB_PATH = db_path
+        self.addCleanup(lambda: setattr(database, "DB_PATH", orig))
+        init_db()
+        xml_path = Path(tmp.name) / "mailFilters.xml"
+        rules = [
+            {"action": "L", "rule_scope": "email", "email_address": "news@shop.com", "domain": "shop.com"},
+            {"action": "D", "rule_scope": "email", "email_address": "spam@x.com", "domain": "x.com"},
+        ]
+        xml_path.write_text(
+            f"<?xml version='1.0' encoding='UTF-8'?>\n"
+            f"<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>\n"
+            f"{UNMANAGED}\n"
+            + "\n".join(generate_managed_entries(rules, "user@gmail.com"))
+            + "\n</feed>\n",
+            encoding="utf-8",
+        )
+        total, managed, restored = import_from_path(xml_path)
+        self.assertEqual(total, 3)
+        self.assertEqual(managed, 2)
+        self.assertEqual(restored, 2)
+        with db_session() as conn:
+            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+            by_sender = {row["sender"]: row["rule"] for row in rows}
+            self.assertEqual(by_sender["news@shop.com"], "L")
+            self.assertEqual(by_sender["spam@x.com"], "D")
+
+    def test_gmail_style_managed_delete(self) -> None:
+        restored = rules_from_managed_entries([MANAGED])
+        self.assertEqual(restored, [("email", "spam@x.com", "D")])
 
     def test_delete_batching(self) -> None:
         addresses = [f"user{i}@verylong-example-domain-{i}.com" for i in range(80)]

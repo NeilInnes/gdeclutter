@@ -256,7 +256,6 @@ def list_analysis_rows(
             ) AS rule
         FROM senders s
         LEFT JOIN monthly_stats m ON m.sender_id = s.id
-        WHERE s.email_address NOT LIKE '@%'
         GROUP BY s.domain
         HAVING period_count >= :minimum
         ORDER BY period_count DESC, sender COLLATE NOCASE ASC
@@ -400,6 +399,14 @@ def has_indexed() -> bool:
     conn = get_connection()
     try:
         return count_senders(conn) > 0
+    finally:
+        conn.close()
+
+
+def has_rules() -> bool:
+    conn = get_connection()
+    try:
+        return count_rules(conn) > 0
     finally:
         conn.close()
 

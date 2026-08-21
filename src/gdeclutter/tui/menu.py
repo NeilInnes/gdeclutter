@@ -11,7 +11,7 @@ from textual.widgets.option_list import Option
 
 from gdeclutter import __version__
 from gdeclutter.config import int_pref, is_configured, seed_defaults
-from gdeclutter.database import has_indexed, init_db, reset_db, reset_index
+from gdeclutter.database import has_indexed, has_rules, init_db, reset_db, reset_index
 from gdeclutter.tui.common import CSS_PATH
 from gdeclutter.tui.config_app import ConfigScreen
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
@@ -123,11 +123,11 @@ class MenuScreen(Screen):
             )
             return
         if choice == "rules":
-            if not has_indexed():
+            if not has_indexed() and not has_rules():
                 self.app.push_screen(
                     AlertScreen(
-                        "No indexed mail yet.",
-                        "Run Index first, then create rules in Analysis.",
+                        "No rules yet.",
+                        "Run Index, then create rules in Analysis — or Import a Gmail filter export first.",
                     )
                 )
                 return

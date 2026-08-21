@@ -365,10 +365,10 @@ def import_filters(xml_path: pathlib.Path | None, no_tui: bool) -> None:
     """Import a Gmail filter XML export (default: import/mailFilters.xml)."""
     try:
         path = xml_path if xml_path is not None else DEFAULT_IMPORT_PATH
-        total, managed = import_from_path(path)
+        total, managed, restored = import_from_path(path)
         click.echo(
             f"Imported {total} filter(s) from {path} "
-            f"({managed} already managed by GDeclutter)."
+            f"({managed} GDeclutter-managed; restored {restored} rule(s))."
         )
     except GDeclutterError as exc:
         _report_error(exc)

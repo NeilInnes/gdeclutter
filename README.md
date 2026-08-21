@@ -64,7 +64,7 @@ python3 -m gdeclutter --help
 
 The export file contains only GDeclutter-managed rules. Gmail’s importer lets you pick which filters to add, so your other filters stay as they are.
 
-Place an optional Gmail XML export at `import/mailFilters.xml` if you want GDeclutter to read existing filters. Export writes to `export/mailFilters.xml` by default. Both folders are created on startup.
+Place an optional Gmail XML export at `import/mailFilters.xml` to restore existing GDeclutter rules from filters you already have in Gmail. Export writes to `export/mailFilters.xml` by default. Both folders are created on startup.
 
 ## Commands
 
