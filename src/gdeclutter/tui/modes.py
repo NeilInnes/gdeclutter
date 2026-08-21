@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import time
 from typing import Optional
 
 from textual import work
@@ -14,7 +15,7 @@ from textual.widgets import Button, Input, Label, ProgressBar, Static
 
 from gdeclutter import GDeclutterError
 from gdeclutter.config import get_value, int_pref, is_configured
-from gdeclutter.imap import IndexCancelled, index_mailbox
+from gdeclutter.imap import FETCH_BATCH_SIZE, IndexCancelled, index_mailbox
 from gdeclutter.tui.common import CSS_PATH, leave_mode
 from gdeclutter.tui.dialogs import AlertScreen
 from gdeclutter.xml_handler import (
@@ -31,6 +32,32 @@ IMPORT_WARNING = (
     "When you later import GDeclutter XML into Gmail, delete old GDeclutter_Managed\n"
     "filters first, then tick \"Apply new filters to existing email\"."
 )
+
+
+def format_remaining(seconds: float) -> str:
+    """Human remaining-time text, e.g. '~4 min remaining'."""
+    total = max(0, int(round(seconds)))
+    if total < 5:
+        return "a few seconds remaining"
+    if total < 90:
+        return f"~{total} sec remaining"
+    minutes = int(round(total / 60))
+    if minutes < 90:
+        return f"~{minutes} min remaining"
+    hours, mins = divmod(minutes, 60)
+    if mins == 0:
+        return f"~{hours} hr remaining"
+    return f"~{hours}h {mins:02d}m remaining"
+
+
+def _eta_label(done: int, total: int, started: Optional[float]) -> str:
+    if total <= 0 or done <= 0 or done >= total or started is None:
+        return ""
+    elapsed = time.monotonic() - started
+    if elapsed < 2:
+        return "estimating…"
+    remaining = (total - done) * (elapsed / done)
+    return format_remaining(remaining)
 
 
 class ImportScreen(ModalScreen[None]):
@@ -158,6 +185,9 @@ class IndexScreen(Screen):
         self._index_all = index_all
         self._stop = False
         self._running = False
+        self._progress_folder: Optional[str] = None
+        self._progress_started: Optional[float] = None
+        self._eta_text = ""
 
     def compose(self) -> ComposeResult:
         with Vertical(id="mode-body"):
@@ -165,7 +195,7 @@ class IndexScreen(Screen):
                 yield Static("GDeclutter  ·  Index", id="mode-title")
                 yield Static("Counting senders over IMAP", id="mode-subtitle")
                 yield Static("Connecting…", id="index-status")
-                yield ProgressBar(id="index-progress", show_eta=True)
+                yield ProgressBar(id="index-progress", show_eta=False)
                 yield Static("", id="index-counts")
                 yield Static("S stop  ·  Esc menu  ·  progress is saved", id="mode-keys")
         yield Static(
@@ -216,10 +246,21 @@ class IndexScreen(Screen):
             leave_mode(self)
 
     def _update_progress(self, folder: str, done: int, total: int) -> None:
+        if folder != self._progress_folder:
+            self._progress_folder = folder
+            self._progress_started = time.monotonic()
+            self._eta_text = ""
         self.query_one("#index-status", Static).update(f"Indexing {folder}")
         bar = self.query_one("#index-progress", ProgressBar)
         bar.update(total=max(total, 1), progress=done)
-        self.query_one("#index-counts", Static).update(f"{done} / {total} messages")
+        if done == 0:
+            self._eta_text = ""
+        elif done >= total or done % FETCH_BATCH_SIZE == 0:
+            self._eta_text = _eta_label(done, total, self._progress_started)
+        counts = f"{done} / {total} messages"
+        if self._eta_text:
+            counts = f"{counts}  ·  {self._eta_text}"
+        self.query_one("#index-counts", Static).update(counts)
 
     @work(thread=True, exclusive=True)
     def _run_index(self, months: int, archive: bool, deleted: bool) -> None:

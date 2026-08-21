@@ -19,7 +19,7 @@ IMAP_HOST = "imap.gmail.com"
 IMAP_PORT = 993
 BATCH_COMMIT = 50
 # UIDs per IMAP FETCH. 100 is conservative for Gmail; try 200–500 if you want more speed.
-FETCH_BATCH_SIZE = 500
+FETCH_BATCH_SIZE = 100
 
 ProgressFn = Callable[[str, int, int], None]
 CancelFn = Callable[[], bool]
