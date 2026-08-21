@@ -1,14 +1,20 @@
-# GDeclutter
-
-Declutter your Gmail inbox. 100% Local. Everything runs on your machine and is stored in SQLite at `~/.gdeclutter/data.db`.
+```
+ ▗▄▄▖    ▗▄▄▄ ▗▄▄▄▖ ▗▄▄▖▗▖   ▗▖ ▗▖▗▄▄▄▖▗▄▄▄▖▗▄▄▄▖▗▄▄▖ 
+▐▌       ▐▌  █▐▌   ▐▌   ▐▌   ▐▌ ▐▌  █    █  ▐▌   ▐▌ ▐▌
+▐▌▝▜▌    ▐▌  █▐▛▀▀▘▐▌   ▐▌   ▐▌ ▐▌  █    █  ▐▛▀▀▘▐▛▀▚▖
+▝▚▄▞▘    ▐▙▄▄▀▐▙▄▄▖▝▚▄▄▖▐▙▄▄▖▝▚▄▞▘  █    █  ▐▙▄▄▖▐▌ ▐▌
+```
+Declutter your Gmail inbox. 100% Local. 100% Free.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![UI: Textual](https://img.shields.io/badge/UI-Textual-green)](https://textual.textualize.io/)
 
+# GDeclutter
+
 GDeclutter is a lightweight, privacy-first CLI tool designed to index your Gmail inbox, surface your highest-frequency email senders, and generate native Gmail filter rules. 
 
-Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your machine. It requires zero third-party cloud connections, paid Google Cloud OAuth verifications, or risky account permissions.
+Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your machine. It requires zero third-party cloud connections, paid Google Cloud OAuth verifications, or risky account permissions.  Everything runs on your machine and is stored in SQLite at `~/.gdeclutter/data.db`.
 
 ---
 
@@ -25,8 +31,8 @@ Unlike commercial inbox cleanup tools, GDeclutter runs 100% locally on your mach
 ### Gmail setup
 
 1. Enable **2-Step Verification** on your Google account.
-2. Create an [App Password](https://myaccount.google.com/apppasswords) and keep it handy.
-3. In Gmail: **See all settings → Forwarding and POP/IMAP → Enable IMAP**.
+2. Create an **[App Password](https://myaccount.google.com/apppasswords)** and keep it handy.
+3. In Gmail: **See all settings → [Forwarding and POP/IMAP](https://mail.google.com/mail/u/0/#settings/fwdandpop) → Enable IMAP**.
 
 GDeclutter never uses OAuth. It logs in with your address and App Password over IMAP (`imap.gmail.com:993`).
 
@@ -44,8 +50,15 @@ Then run:
 
 ```bash
 gdeclutter --help
-# or
+```
+#or
+```
 python3 -m gdeclutter --help
+```
+
+For non-interactive mode, run:
+```
+
 ```
 
 ## Typical workflow
