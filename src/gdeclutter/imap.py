@@ -17,6 +17,7 @@ from gdeclutter.database import db_session, record_message, _shift_month
 
 IMAP_HOST = "imap.gmail.com"
 IMAP_PORT = 993
+IMAP_TIMEOUT = 60
 BATCH_COMMIT = 50
 # UIDs per IMAP FETCH. 100 is conservative for Gmail; try 200–500 if you want more speed.
 FETCH_BATCH_SIZE = 100
@@ -53,16 +54,17 @@ def parse_from_header(from_value: str) -> tuple[str, str]:
     return addr, domain
 
 
-def parse_date_header(date_value: str) -> datetime:
-    if date_value:
-        try:
-            dt = parsedate_to_datetime(date_value)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return dt.astimezone(timezone.utc).replace(tzinfo=None)
-        except (TypeError, ValueError, OverflowError):
-            pass
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+def parse_date_header(date_value: str) -> Optional[datetime]:
+    """Parse a Date header. Returns None if missing or unusable."""
+    if not date_value or not date_value.strip():
+        return None
+    try:
+        dt = parsedate_to_datetime(date_value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def since_imap_date(months: int, today: Optional[date] = None) -> Optional[str]:
@@ -138,9 +140,16 @@ def parse_list_folders(imap: imaplib.IMAP4) -> list[str]:
 def connect(email_address: str, app_password: str) -> imaplib.IMAP4_SSL:
     try:
         context = ssl.create_default_context()
-        imap = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, ssl_context=context)
+        imap = imaplib.IMAP4_SSL(
+            IMAP_HOST, IMAP_PORT, ssl_context=context, timeout=IMAP_TIMEOUT
+        )
         imap.login(email_address, app_password)
         return imap
+    except TimeoutError as e:
+        raise GDeclutterError(
+            "Timed out connecting to imap.gmail.com.",
+            f"Gmail did not respond within {IMAP_TIMEOUT} seconds. Check your network and try again.",
+        ) from e
     except imaplib.IMAP4.error as e:
         raise GDeclutterError(
             "Gmail login failed.",
@@ -245,35 +254,48 @@ def _parse_fetch_headers(
     return results
 
 
-def _fetch_headers(imap: imaplib.IMAP4, uid: int) -> tuple[str, str]:
-    fetched = _fetch_headers_batch(imap, [uid])
-    return fetched.get(uid, ("", ""))
-
-
-def _fetch_headers_batch(imap: imaplib.IMAP4, uids: list[int]) -> dict[int, tuple[str, str]]:
-    """FETCH From/Date headers for many UIDs in one IMAP command."""
-    empty = {uid: ("", "") for uid in uids}
-    if not uids:
-        return empty
-    uid_set = ",".join(str(uid) for uid in uids)
+def _imap_fetch(imap: imaplib.IMAP4, uid_set: str) -> tuple[str, object]:
     try:
         typ, data = imap.uid(
             "FETCH",
             uid_set,
             "(BODY.PEEK[HEADER.FIELDS (FROM DATE)])",
         )
+        return typ, data
     except Exception:
-        typ, data = "NO", None
+        return "NO", None
+
+
+def _fetch_one(imap: imaplib.IMAP4, uid: int) -> Optional[tuple[str, str]]:
+    """FETCH one UID. None means the IMAP command failed; empty headers are success."""
+    typ, data = _imap_fetch(imap, str(uid))
+    if typ != "OK":
+        return None
+    parsed = _parse_fetch_headers(data, expected_uids=[uid])
+    return parsed.get(uid, ("", ""))
+
+
+def _fetch_headers_batch(
+    imap: imaplib.IMAP4, uids: list[int]
+) -> dict[int, Optional[tuple[str, str]]]:
+    """FETCH From/Date for many UIDs. Missing UIDs are retried one-by-one.
+
+    Values are (From, Date) on success, or None if IMAP failed after retry.
+    """
+    results: dict[int, Optional[tuple[str, str]]] = {}
+    if not uids:
+        return results
+    uid_set = ",".join(str(uid) for uid in uids)
+    typ, data = _imap_fetch(imap, uid_set)
+    parsed: dict[int, tuple[str, str]] = {}
     if typ == "OK":
         parsed = _parse_fetch_headers(data, expected_uids=uids)
-        if parsed or len(uids) == 1:
-            empty.update(parsed)
-            return empty
-    if len(uids) == 1:
-        return empty
     for uid in uids:
-        empty[uid] = _fetch_headers(imap, uid)
-    return empty
+        if uid in parsed:
+            results[uid] = parsed[uid]
+            continue
+        results[uid] = _fetch_one(imap, uid)
+    return results
 
 
 def index_mailbox(
@@ -353,10 +375,17 @@ def _index_folder(
                             f"Indexing stopped after {processed} message(s) in {folder}. Progress was saved.",
                             "Run Index again to resume from the last UID.",
                         )
-                    from_raw, date_raw = headers.get(uid, ("", ""))
+                    fetched = headers.get(uid)
+                    if fetched is None:
+                        conn.commit()
+                        raise GDeclutterError(
+                            f"Could not fetch headers for UID {uid} in {folder}. Progress was saved.",
+                            "Run Index again to retry from the last successful UID.",
+                        )
+                    from_raw, date_raw = fetched
                     addr, domain = parse_from_header(from_raw)
                     msg_dt = parse_date_header(date_raw)
-                    if not (cutoff_dt and msg_dt.date() < cutoff_dt.date()):
+                    if msg_dt is not None and not (cutoff_dt and msg_dt.date() < cutoff_dt.date()):
                         if addr and addr != user_email:
                             record_message(conn, addr, domain, msg_dt)
                     set_uid(folder, uid, conn=conn)

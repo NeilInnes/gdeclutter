@@ -33,8 +33,8 @@ class ImapTests(unittest.TestCase):
         self.assertEqual(dt.year, 2026)
         self.assertEqual(dt.month, 8)
         self.assertEqual(dt.day, 21)
-        fallback = parse_date_header("not a date")
-        self.assertIsInstance(fallback, datetime)
+        self.assertIsNone(parse_date_header("not a date"))
+        self.assertIsNone(parse_date_header(""))
 
     def test_since_imap_date(self) -> None:
         self.assertEqual(since_imap_date(3, date(2026, 8, 21)), "01-Jun-2026")
@@ -94,6 +94,39 @@ class ImapTests(unittest.TestCase):
         self.assertIn("21 Aug 2026", parsed[101][1])
         self.assertEqual(parsed[102][0], "deals@shop.com")
         self.assertEqual(parsed[102][1], "")
+
+    def test_batch_retries_missing_uids(self) -> None:
+        from gdeclutter.imap import _fetch_headers_batch
+
+        calls: list[str] = []
+
+        def uid(cmd, uid_set, _spec):
+            calls.append(uid_set)
+            if "," in uid_set:
+                return (
+                    "OK",
+                    [
+                        (
+                            b"1 (UID 101 BODY[HEADER.FIELDS (FROM DATE)] {20}",
+                            b"From: a@x.com\r\n\r\n",
+                        )
+                    ],
+                )
+            return (
+                "OK",
+                [
+                    (
+                        f"1 (UID {uid_set} BODY[HEADER.FIELDS (FROM DATE)] {{20}}".encode(),
+                        b"From: b@y.com\r\n\r\n",
+                    )
+                ],
+            )
+
+        imap = SimpleNamespace(uid=uid)
+        result = _fetch_headers_batch(imap, [101, 102])
+        self.assertEqual(result[101][0], "a@x.com")
+        self.assertEqual(result[102][0], "b@y.com")
+        self.assertIn("102", calls)
 
 
 if __name__ == "__main__":

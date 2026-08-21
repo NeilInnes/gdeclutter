@@ -53,7 +53,7 @@ class ConfirmScreen(ModalScreen[bool]):
     CSS_PATH = CSS_PATH
     BINDINGS = [
         Binding("escape", "cancel", "Cancel", show=False, priority=True),
-        Binding("enter", "ok", "OK", show=False, priority=True),
+        Binding("enter", "confirm_focused", "Confirm", show=False, priority=True),
     ]
 
     def __init__(self, title: str, body: str = "", *, ok_label: str = "OK") -> None:
@@ -80,6 +80,13 @@ class ConfirmScreen(ModalScreen[bool]):
     def action_cancel(self) -> None:
         self.dismiss(False)
 
+    def action_confirm_focused(self) -> None:
+        focused = self.focused
+        if isinstance(focused, Button):
+            self.dismiss(focused.id == "ok")
+            return
+        self.action_cancel()
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "ok")
 
@@ -98,8 +105,8 @@ class ResetApp(App[bool]):
             self.push_screen(
                 ConfirmScreen(
                     "Reset index?",
-                    "Clears indexed senders, counts, resume position, and rules.\n"
-                    "Credentials, settings, and imported filters are kept.",
+                    "Clears indexed senders, counts, resume position, rules, and imported filters.\n"
+                    "Credentials and settings are kept.",
                     ok_label="Reset index",
                 ),
                 self.exit,

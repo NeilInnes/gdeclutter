@@ -23,16 +23,31 @@ from gdeclutter import GDeclutterError, __version__
 from gdeclutter.config import (
     CONFIG_FIELDS,
     FIELD_LABELS,
+    IMPORT_REPLACE_BODY,
+    IMPORT_REPLACE_TITLE,
+    INDEX_RECOUNT_BODY,
+    INDEX_RECOUNT_TITLE,
     INDEX_TARGETS,
     get_all,
     get_value,
+    index_recount_required,
     int_pref,
     is_configured,
+    remember_index_run,
+    resolve_index_flags,
     seed_defaults,
     set_value,
     validate_config_value,
 )
-from gdeclutter.database import db_session, init_db, list_analysis_rows, reset_db, reset_index
+from gdeclutter.database import (
+    db_session,
+    has_rules,
+    init_db,
+    list_analysis_rows,
+    reset_db,
+    reset_index,
+    reset_index_counts,
+)
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
     DEFAULT_IMPORT_PATH,
@@ -191,20 +206,15 @@ def _index_cli(
             "Email and App Password are not set.",
             "Run: gdeclutter --no-tui config --email YOU@gmail.com --app-password YOUR_APP_PASSWORD",
         )
-    if months is None:
-        months = int_pref("pref_index_months", 12)
-    if index_all:
-        archive = True
-        deleted = True
-    if not archive and not deleted:
-        target = get_value("pref_index_target", "inbox").strip().lower()
-        if target == "archive":
-            archive = True
-        elif target == "deleted":
-            deleted = True
-        elif target == "all":
-            archive = True
-            deleted = True
+    months, archive, deleted, target = resolve_index_flags(
+        months, archive, deleted, index_all
+    )
+    if index_recount_required(months, target):
+        if not click.confirm(f"{INDEX_RECOUNT_TITLE} {INDEX_RECOUNT_BODY}"):
+            click.echo("Index cancelled.")
+            return
+        reset_index_counts()
+    remember_index_run(months, target)
 
     from gdeclutter.imap import index_mailbox
 
@@ -360,11 +370,16 @@ def config(
     default=None,
     type=click.Path(dir_okay=False, path_type=pathlib.Path),
 )
+@click.option("--yes", "assume_yes", is_flag=True, help="Replace existing rules without asking.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
-def import_filters(xml_path: pathlib.Path | None, no_tui: bool) -> None:
+def import_filters(xml_path: pathlib.Path | None, assume_yes: bool, no_tui: bool) -> None:
     """Import a Gmail filter XML export (default: import/mailFilters.xml)."""
     try:
         path = xml_path if xml_path is not None else DEFAULT_IMPORT_PATH
+        if has_rules() and not assume_yes:
+            if not click.confirm(f"{IMPORT_REPLACE_TITLE} {IMPORT_REPLACE_BODY}"):
+                click.echo("Import cancelled.")
+                return
         total, managed, restored = import_from_path(path)
         click.echo(
             f"Imported {total} filter(s) from {path} "
@@ -378,7 +393,7 @@ def import_filters(xml_path: pathlib.Path | None, no_tui: bool) -> None:
 @main.command()
 @click.option(
     "--months",
-    type=int,
+    type=click.IntRange(min=0),
     default=None,
     help="Months to index (0 = all time). Defaults to saved preference.",
 )
@@ -408,8 +423,8 @@ def index(months: int | None, archive: bool, deleted: bool, index_all: bool, no_
 @main.command()
 @click.option("--email", "email_view", is_flag=True, help="Show individual email addresses instead of domains.")
 @click.option("--domain", "domain_flag", is_flag=True, help="Show domains (default).")
-@click.option("--minimum", type=int, default=None, help="Minimum emails in the selected window. Defaults to saved preference.")
-@click.option("--months", type=int, default=None, help="Time window in months (0 = all time). Defaults to saved preference.")
+@click.option("--minimum", type=click.IntRange(min=0), default=None, help="Minimum emails in the selected window. Defaults to saved preference.")
+@click.option("--months", type=click.IntRange(min=0), default=None, help="Time window in months (0 = all time). Defaults to saved preference.")
 @click.option("--csv", "as_csv", is_flag=True, help="Output rows as CSV (non-interactive).")
 @click.option("--json", "as_json", is_flag=True, help="Output rows as JSON (non-interactive).")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
@@ -517,7 +532,7 @@ def export(xml_path: pathlib.Path | None, no_tui: bool) -> None:
     "--index",
     "index_only",
     is_flag=True,
-    help="Clear indexed mail, stats, and rules only. Keep credentials and settings.",
+    help="Clear index, rules, and imported filters. Keep credentials and settings.",
 )
 @click.option("--yes", "assume_yes", is_flag=True, help="Do not prompt for confirmation.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
@@ -527,7 +542,7 @@ def reset(index_only: bool, assume_yes: bool, no_tui: bool) -> None:
         if not assume_yes:
             if _no_tui(no_tui):
                 prompt = (
-                    "Reset the index? This clears senders, counts, and rules, but keeps config."
+                    "Reset the index? This clears senders, counts, rules, and imported filters, but keeps config."
                     if index_only
                     else "Are you sure you want to completely reset GDeclutter? This will wipe all data."
                 )
@@ -539,6 +554,14 @@ def reset(index_only: bool, assume_yes: bool, no_tui: bool) -> None:
 
                 if not ResetApp(index_only=index_only).run():
                     return
+                if index_only:
+                    reset_index()
+                    seed_defaults()
+                    return
+                reset_db()
+                init_db()
+                seed_defaults()
+                return
         if index_only:
             reset_index()
             seed_defaults()

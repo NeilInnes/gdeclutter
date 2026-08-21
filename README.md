@@ -57,14 +57,14 @@ python3 -m gdeclutter --help
 ## Typical workflow
 
 1. **Config** — save your Gmail address, App Password, and analysis defaults.
-2. **Index** — count mail by sender and domain (resumable).
-3. **Analysis** — assign Label / Archive / Delete rules (starts on domains; Tab switches to emails).
-4. **Export** — write `export/mailFilters.xml`.
+2. **Index** — count mail by sender and domain (resumable). If you **widen** the month window or **change** the Index target, GDeclutter asks before clearing counts and re-indexing (rules are kept).
+3. **Analysis** — assign Label / Archive / Delete rules (starts on domains; Tab switches to emails). Senders that already have a rule stay visible even if they are below the minimum count.
+4. **Export** — write `export/mailFilters.xml` (path is relative to the directory you run `gdeclutter` from).
 5. **Gmail** — delete any existing filters that mention `{GDeclutter_Managed}`, then import the XML. Select the GDeclutter filters and tick **Apply new filters to existing email** (recommended so mail already in the mailbox is processed).
 
 The export file contains only GDeclutter-managed rules. Gmail’s importer lets you pick which filters to add, so your other filters stay as they are.
 
-Place an optional Gmail XML export at `import/mailFilters.xml` to restore existing GDeclutter rules from filters you already have in Gmail. Export writes to `export/mailFilters.xml` by default. Both folders are created on startup.
+Optionally **Import** a Gmail XML export first to restore GDeclutter rules. That **replaces** any rules already in GDeclutter (you will be asked to confirm). Default paths `import/mailFilters.xml` and `export/mailFilters.xml` are created in the **current working directory**.
 
 ## Commands
 
@@ -72,12 +72,12 @@ Place an optional Gmail XML export at `import/mailFilters.xml` to restore existi
 gdeclutter                      Interactive menu
 gdeclutter --no-tui COMMAND     Same commands, plain terminal (no Textual)
 gdeclutter config               Textual form, or set values with flags
-gdeclutter import [PATH]        Import a Gmail XML export (default: import/mailFilters.xml)
+gdeclutter import [PATH]        Import a Gmail XML export; replaces local rules (asks if any exist)
 gdeclutter index                IMAP index
 gdeclutter analysis             Textual analysis (or table/CSV/JSON with --no-tui)
 gdeclutter rules                Textual rules (or table/CSV/JSON with --no-tui)
 gdeclutter export [PATH]        Write GDeclutter XML (default: export/mailFilters.xml)
-gdeclutter reset --index        Clear indexed mail and rules; keep config
+gdeclutter reset --index        Clear index, rules, and imported filters; keep config
 gdeclutter reset                Wipe ~/.gdeclutter/data.db (asks for confirmation)
 ```
 
@@ -91,7 +91,7 @@ Analysis and Rules cannot assign filters without the TUI; in `--no-tui` they pri
 |------|------|
 | `--email` | Gmail address |
 | `--app-password` | App Password (spaces are stripped) |
-| `--index-target` | `inbox`, `archive`, `deleted`, or `all` |
+| `--index-target` | `inbox`, `archive` (All Mail except Trash), `deleted` (Inbox plus Trash), or `all` |
 | `--index-months` | Default months to index (`0` = all time) |
 | `--min-emails` | Default Analysis minimum count |
 | `--analysis-months` | Default Analysis window (`0` = all time) |
@@ -112,7 +112,7 @@ gdeclutter --no-tui config --email you@gmail.com --app-password "abcd efgh ijkl 
 | `--deleted` | Also index Trash/Bin in a second pass. |
 | `--all` | `--archive` and `--deleted`. |
 
-Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gdeclutter/imap.py`). Raise that value (200–500) if you want to try faster indexing.
+Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gdeclutter/imap.py`). Raise that value (200–500) if you want to try faster indexing. Widening `--months` or changing the Index target asks you to clear the previous count and start again. Narrowing the window does not.
 
 ### Analysis / Rules keys (TUI)
 
@@ -125,7 +125,7 @@ Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gd
 | C | Clear rule |
 | Tab | Toggle domain / email view (domains first) |
 | S | Save and return to menu |
-| Esc | Return to menu without saving |
+| Esc | Return to menu (asks before discarding unsaved rule changes) |
 
 ## License
 

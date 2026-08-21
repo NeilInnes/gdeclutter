@@ -17,6 +17,8 @@ DEFAULTS: dict[str, str] = {
     "state_uid_INBOX": "",
     "state_uid_[Gmail]/All Mail": "",
     "state_uid_[Gmail]/Trash": "",
+    "state_index_months": "",
+    "state_index_target": "",
 }
 
 CONFIG_FIELDS = (
@@ -128,6 +130,82 @@ def get_uid(folder: str) -> Optional[int]:
 
 def set_uid(folder: str, uid: int, conn: Optional[sqlite3.Connection] = None) -> None:
     set_value(uid_key(folder), str(uid), conn=conn)
+
+
+def index_target_name(archive: bool, deleted: bool) -> str:
+    if archive and deleted:
+        return "all"
+    if archive:
+        return "archive"
+    if deleted:
+        return "deleted"
+    return "inbox"
+
+
+def resolve_index_flags(
+    months: Optional[int],
+    archive: bool,
+    deleted: bool,
+    index_all: bool,
+) -> tuple[int, bool, bool, str]:
+    """Apply config defaults and return (months, archive, deleted, target_name)."""
+    if months is None:
+        months = int_pref("pref_index_months", 12)
+    if index_all:
+        archive = True
+        deleted = True
+    if not archive and not deleted:
+        target = get_value("pref_index_target", "inbox").strip().lower()
+        if target == "archive":
+            archive = True
+        elif target == "deleted":
+            deleted = True
+        elif target == "all":
+            archive = True
+            deleted = True
+    return months, archive, deleted, index_target_name(archive, deleted)
+
+
+def index_recount_required(months: int, target: str) -> bool:
+    """True if a previous index cannot be resumed for this window/target."""
+    prev_target = get_value("state_index_target", "").strip()
+    prev_months_raw = get_value("state_index_months", "").strip()
+    if not prev_target and not prev_months_raw:
+        return False
+    if prev_target and prev_target != target:
+        return True
+    if not prev_months_raw:
+        return False
+    try:
+        prev_months = int(prev_months_raw)
+    except ValueError:
+        return True
+    if prev_months == 0:
+        return False
+    return months == 0 or months > prev_months
+
+
+def remember_index_run(months: int, target: str, conn: Optional[sqlite3.Connection] = None) -> None:
+    set_value("state_index_months", str(months), conn=conn)
+    set_value("state_index_target", target, conn=conn)
+
+
+def clear_index_run_state(conn: Optional[sqlite3.Connection] = None) -> None:
+    set_value("state_index_months", "", conn=conn)
+    set_value("state_index_target", "", conn=conn)
+
+
+INDEX_RECOUNT_TITLE = "Re-index required?"
+INDEX_RECOUNT_BODY = (
+    "The index window is wider or the Index target changed.\n"
+    "Indexed senders, counts, and resume position will be cleared so mail can be counted again.\n"
+    "Your Label / Archive / Delete rules are kept."
+)
+IMPORT_REPLACE_TITLE = "Replace existing rules?"
+IMPORT_REPLACE_BODY = (
+    "This import will replace your current GDeclutter rules with the GDeclutter_Managed "
+    "filters in the XML file."
+)
 
 
 def validate_config_value(key: str, value: str) -> Optional[str]:

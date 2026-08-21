@@ -138,12 +138,36 @@ def reset_db(db_path: Optional[pathlib.Path] = None) -> bool:
 
 
 def reset_index(db_path: Optional[pathlib.Path] = None) -> None:
-    """Clear indexed mail, stats, rules, and IMAP resume UIDs. Keep config and filters."""
+    """Clear index data, rules, imported filters, and resume UIDs. Keep credentials and prefs."""
     with db_session(db_path) as conn:
         conn.execute("DELETE FROM monthly_stats")
         conn.execute("DELETE FROM rules")
         conn.execute("DELETE FROM senders")
+        conn.execute("DELETE FROM filters")
         conn.execute("DELETE FROM config_state WHERE key LIKE 'state_uid_%'")
+        conn.execute(
+            "DELETE FROM config_state WHERE key IN ('state_index_months', 'state_index_target')"
+        )
+
+
+def reset_index_counts(db_path: Optional[pathlib.Path] = None) -> None:
+    """Clear indexed counts and resume UIDs. Keep rules, filters, and config."""
+    with db_session(db_path) as conn:
+        saved = list_managed_rules_for_export(conn)
+        conn.execute("DELETE FROM monthly_stats")
+        conn.execute("DELETE FROM rules")
+        conn.execute("DELETE FROM senders")
+        conn.execute("DELETE FROM config_state WHERE key LIKE 'state_uid_%'")
+        conn.execute(
+            "DELETE FROM config_state WHERE key IN ('state_index_months', 'state_index_target')"
+        )
+        for row in saved:
+            scope = row["rule_scope"]
+            if scope == "domain":
+                identifier = str(row["domain"]).lstrip("@")
+            else:
+                identifier = str(row["email_address"])
+            set_rule(conn, scope=scope, identifier=identifier, action=row["action"])
 
 
 def domain_placeholder(domain: str) -> str:
@@ -257,7 +281,7 @@ def list_analysis_rows(
         FROM senders s
         LEFT JOIN monthly_stats m ON m.sender_id = s.id
         GROUP BY s.domain
-        HAVING period_count >= :minimum
+        HAVING period_count >= :minimum{"" if rules_only else " OR rule IS NOT NULL"}
         ORDER BY period_count DESC, sender COLLATE NOCASE ASC
         """
     else:
@@ -276,7 +300,7 @@ def list_analysis_rows(
         LEFT JOIN monthly_stats m ON m.sender_id = s.id
         WHERE s.email_address NOT LIKE '@%'
         GROUP BY s.id
-        HAVING period_count >= :minimum
+        HAVING period_count >= :minimum{"" if rules_only else " OR rule IS NOT NULL"}
         ORDER BY period_count DESC, sender COLLATE NOCASE ASC
         """
 
@@ -398,7 +422,8 @@ def count_rules(conn: sqlite3.Connection) -> int:
 def has_indexed() -> bool:
     conn = get_connection()
     try:
-        return count_senders(conn) > 0
+        row = conn.execute("SELECT COUNT(*) AS n FROM monthly_stats").fetchone()
+        return int(row["n"]) > 0
     finally:
         conn.close()
 

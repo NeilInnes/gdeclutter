@@ -142,8 +142,8 @@ class MenuScreen(Screen):
             self.app.push_screen(
                 ConfirmScreen(
                     "Reset index?",
-                    "Clears indexed senders, counts, resume position, and rules.\n"
-                    "Credentials, settings, and imported filters are kept.",
+                    "Clears indexed senders, counts, resume position, rules, and imported filters.\n"
+                    "Credentials and settings are kept.",
                     ok_label="Reset index",
                 ),
                 self._after_reset_index_confirm,
@@ -171,7 +171,7 @@ class MenuScreen(Screen):
         self.app.push_screen(
             AlertScreen(
                 "Index reset",
-                "Indexed mail and rules were cleared. Config is unchanged. Run Index again.",
+                "Indexed mail, rules, and imported filters were cleared. Config is unchanged. Run Index again.",
             )
         )
 

@@ -7,15 +7,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from gdeclutter.config import get_value, is_configured, seed_defaults, set_value
+from gdeclutter.config import (
+    get_value,
+    index_recount_required,
+    is_configured,
+    remember_index_run,
+    seed_defaults,
+    set_value,
+)
 from gdeclutter.database import (
     cutoff_year_month,
     db_session,
+    has_indexed,
     init_db,
     list_analysis_rows,
     record_message,
     replace_filters,
     reset_db,
+    reset_index_counts,
     set_rule,
 )
 import gdeclutter.database as database
@@ -128,14 +137,52 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(count_senders(conn), 0)
             self.assertEqual(count_rules(conn), 0)
             rows = conn.execute("SELECT raw_xml_entry FROM filters").fetchall()
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["raw_xml_entry"], "<entry>keep</entry>")
+            self.assertEqual(len(rows), 0)
 
     def test_reset_db(self) -> None:
         self.assertTrue(self.db_path.exists())
         self.assertTrue(reset_db())
         self.assertFalse(self.db_path.exists())
         self.assertFalse(reset_db())
+
+    def test_has_indexed_uses_monthly_stats(self) -> None:
+        self.assertFalse(has_indexed())
+        with db_session() as conn:
+            set_rule(conn, scope="email", identifier="only@rule.com", action="L")
+        self.assertFalse(has_indexed())
+        with db_session() as conn:
+            record_message(conn, "news@shop.com", "shop.com", datetime.now())
+        self.assertTrue(has_indexed())
+
+    def test_analysis_includes_rule_rows_below_minimum(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "rare@x.com", "x.com", now)
+            set_rule(conn, scope="email", identifier="rare@x.com", action="L")
+            rows = list_analysis_rows(conn, domain_view=False, minimum=10, months=0)
+        senders = {row["sender"]: row["rule"] for row in rows}
+        self.assertEqual(senders["rare@x.com"], "L")
+
+    def test_index_recount_required(self) -> None:
+        self.assertFalse(index_recount_required(12, "inbox"))
+        remember_index_run(3, "inbox")
+        self.assertFalse(index_recount_required(3, "inbox"))
+        self.assertFalse(index_recount_required(1, "inbox"))
+        self.assertTrue(index_recount_required(12, "inbox"))
+        self.assertTrue(index_recount_required(0, "inbox"))
+        self.assertTrue(index_recount_required(3, "archive"))
+
+    def test_reset_index_counts_keeps_rules(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "news@shop.com", "shop.com", now)
+            set_rule(conn, scope="email", identifier="news@shop.com", action="A")
+        reset_index_counts()
+        self.assertFalse(has_indexed())
+        with db_session() as conn:
+            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+        self.assertEqual(rows[0]["sender"], "news@shop.com")
+        self.assertEqual(rows[0]["rule"], "A")
 
     def test_password_spaces_stripped(self) -> None:
         set_value("app_password", "abcd efgh ijkl mnop")

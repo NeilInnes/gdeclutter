@@ -13,6 +13,7 @@ from textual.widgets import DataTable, Static
 
 from gdeclutter.database import db_session, list_analysis_rows, save_pending_rules
 from gdeclutter.tui.common import CSS_PATH, leave_mode
+from gdeclutter.tui.dialogs import ConfirmScreen
 
 STYLE_MAP = {
     "-": ("white on #333333", "white on #444444"),
@@ -183,7 +184,21 @@ class SenderTableScreen(Screen):
         leave_mode(self)
 
     def action_back(self) -> None:
+        if self.pending:
+            self.app.push_screen(
+                ConfirmScreen(
+                    "Discard unsaved changes?",
+                    "Label / Archive / Delete edits that have not been saved will be lost.",
+                    ok_label="Discard",
+                ),
+                self._after_discard_confirm,
+            )
+            return
         leave_mode(self)
+
+    def _after_discard_confirm(self, confirmed: bool) -> None:
+        if confirmed:
+            leave_mode(self)
 
 
 class SenderTableApp(App):

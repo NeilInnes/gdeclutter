@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -94,6 +95,22 @@ class XmlTests(unittest.TestCase):
         self.assertIn('name="shouldTrash"', joined)
         self.assertIn("d1@z.com OR d2@z.com", joined)
         self.assertIn(f"{{{MANAGED_MARKER}}}", joined)
+        ids = re.findall(r"filter:gdeclutter:([a-f0-9]+)", joined)
+        self.assertGreaterEqual(len(ids), 2)
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_export_escapes_ampersand(self) -> None:
+        rules = [
+            {
+                "action": "L",
+                "rule_scope": "email",
+                "email_address": "a&b@x.com",
+                "domain": "x.com",
+            }
+        ]
+        joined = "\n".join(generate_managed_entries(rules, "user@gmail.com"))
+        self.assertIn("a&amp;b@x.com", joined)
+        self.assertNotIn('value="a&b@x.com"', joined)
 
     def test_rules_from_managed_entries(self) -> None:
         rules = [
@@ -140,6 +157,46 @@ class XmlTests(unittest.TestCase):
             by_sender = {row["sender"]: row["rule"] for row in rows}
             self.assertEqual(by_sender["news@shop.com"], "L")
             self.assertEqual(by_sender["spam@x.com"], "D")
+
+    def test_import_replaces_stale_rules(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = Path(tmp.name) / "data.db"
+        orig = database.DB_PATH
+        database.DB_PATH = db_path
+        self.addCleanup(lambda: setattr(database, "DB_PATH", orig))
+        init_db()
+
+        def write_rules(path: Path, rules: list[dict]) -> None:
+            path.write_text(
+                "<?xml version='1.0' encoding='UTF-8'?>\n"
+                "<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>\n"
+                + "\n".join(generate_managed_entries(rules, "user@gmail.com"))
+                + "\n</feed>\n",
+                encoding="utf-8",
+            )
+
+        first = Path(tmp.name) / "first.xml"
+        second = Path(tmp.name) / "second.xml"
+        write_rules(
+            first,
+            [
+                {"action": "L", "rule_scope": "email", "email_address": "keep@x.com", "domain": "x.com"},
+                {"action": "D", "rule_scope": "email", "email_address": "gone@x.com", "domain": "x.com"},
+            ],
+        )
+        write_rules(
+            second,
+            [
+                {"action": "A", "rule_scope": "email", "email_address": "keep@x.com", "domain": "x.com"},
+            ],
+        )
+        import_from_path(first)
+        import_from_path(second)
+        with db_session() as conn:
+            rows = list_analysis_rows(conn, domain_view=False, minimum=0, months=0, rules_only=True)
+            by_sender = {row["sender"]: row["rule"] for row in rows}
+        self.assertEqual(by_sender, {"keep@x.com": "A"})
 
     def test_gmail_style_managed_delete(self) -> None:
         restored = rules_from_managed_entries([MANAGED])

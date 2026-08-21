@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import re
 from datetime import datetime, timezone
@@ -133,14 +134,20 @@ def _prop(parent: ET.Element, name: str, value: str) -> None:
     el.set("value", value)
 
 
-def _new_entry(author_email: str) -> ET.Element:
+def _filter_entry_id(*parts: str) -> str:
+    payload = "|".join(parts).encode("utf-8")
+    digest = hashlib.sha1(payload).hexdigest()[:12]
+    return f"tag:mail.google.com,2008:filter:gdeclutter:{digest}"
+
+
+def _new_entry(author_email: str, entry_id: str) -> ET.Element:
     entry = ET.Element(f"{{{ATOM_NS}}}entry")
     cat = ET.SubElement(entry, f"{{{ATOM_NS}}}category")
     cat.set("term", "filter")
     title = ET.SubElement(entry, f"{{{ATOM_NS}}}title")
     title.text = "Mail Filter"
     ident = ET.SubElement(entry, f"{{{ATOM_NS}}}id")
-    ident.text = "tag:mail.google.com,2008:filter:gdeclutter"
+    ident.text = entry_id
     updated = ET.SubElement(entry, f"{{{ATOM_NS}}}updated")
     updated.text = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     content = ET.SubElement(entry, f"{{{ATOM_NS}}}content")
@@ -169,7 +176,8 @@ def _from_value(scope: str, email_address: str, domain: str) -> str:
 
 
 def _build_label_entry(from_value: str, label: str, archive: bool, author_email: str) -> str:
-    entry = _new_entry(author_email)
+    kind = "archive" if archive else "label"
+    entry = _new_entry(author_email, _filter_entry_id(kind, from_value, label))
     _prop(entry, "from", from_value)
     _prop(entry, "doesNotHaveTheWord", f"{{{MANAGED_MARKER}}}")
     _prop(entry, "label", label)
@@ -205,7 +213,7 @@ def batch_from_values(addresses: list[str], extra_len: int = 0) -> list[str]:
 
 
 def _build_delete_entry(from_value: str, author_email: str) -> str:
-    entry = _new_entry(author_email)
+    entry = _new_entry(author_email, _filter_entry_id("delete", from_value))
     _prop(entry, "from", from_value)
     _prop(entry, "doesNotHaveTheWord", f"{{{MANAGED_MARKER}}}")
     _prop(entry, "shouldTrash", "true")
@@ -311,6 +319,7 @@ def import_from_path(path: pathlib.Path) -> tuple[int, int, int]:
         )
     with db_session() as conn:
         replace_filters(conn, entries)
+        conn.execute("DELETE FROM rules")
         restored = rules_from_managed_entries(raw for raw, flag in entries if flag)
         for scope, identifier, action in restored:
             set_rule(conn, scope=scope, identifier=identifier, action=action)

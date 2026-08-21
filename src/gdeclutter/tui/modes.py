@@ -14,10 +14,21 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Input, Label, ProgressBar, Static
 
 from gdeclutter import GDeclutterError
-from gdeclutter.config import get_value, int_pref, is_configured
+from gdeclutter.config import (
+    IMPORT_REPLACE_BODY,
+    IMPORT_REPLACE_TITLE,
+    INDEX_RECOUNT_BODY,
+    INDEX_RECOUNT_TITLE,
+    get_value,
+    index_recount_required,
+    is_configured,
+    remember_index_run,
+    resolve_index_flags,
+)
+from gdeclutter.database import has_rules, reset_index_counts
 from gdeclutter.imap import FETCH_BATCH_SIZE, IndexCancelled, index_mailbox
 from gdeclutter.tui.common import CSS_PATH, leave_mode
-from gdeclutter.tui.dialogs import AlertScreen
+from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
     DEFAULT_IMPORT_PATH,
@@ -92,6 +103,23 @@ class ImportScreen(ModalScreen[None]):
         self._import()
 
     def _import(self) -> None:
+        if has_rules():
+            self.app.push_screen(
+                ConfirmScreen(
+                    IMPORT_REPLACE_TITLE,
+                    IMPORT_REPLACE_BODY,
+                    ok_label="Replace rules",
+                ),
+                self._after_replace_confirm,
+            )
+            return
+        self._do_import()
+
+    def _after_replace_confirm(self, confirmed: bool) -> None:
+        if confirmed:
+            self._do_import()
+
+    def _do_import(self) -> None:
         raw = self.query_one("#path", Input).value.strip() or str(DEFAULT_IMPORT_PATH)
         try:
             total, managed, restored = import_from_path(pathlib.Path(raw).expanduser())
@@ -189,6 +217,7 @@ class IndexScreen(Screen):
         self._progress_folder: Optional[str] = None
         self._progress_started: Optional[float] = None
         self._eta_text = ""
+        self._resolved: tuple[int, bool, bool, str] = (12, False, False, "inbox")
 
     def compose(self) -> ComposeResult:
         with Vertical(id="mode-body"):
@@ -221,21 +250,32 @@ class IndexScreen(Screen):
         leave_mode(self)
 
     def _start(self) -> None:
-        months = self._months if self._months is not None else int_pref("pref_index_months", 12)
-        archive = self._archive
-        deleted = self._deleted
-        if self._index_all:
-            archive = True
-            deleted = True
-        if not archive and not deleted:
-            target = get_value("pref_index_target", "inbox").strip().lower()
-            if target == "archive":
-                archive = True
-            elif target == "deleted":
-                deleted = True
-            elif target == "all":
-                archive = True
-                deleted = True
+        months, archive, deleted, target = resolve_index_flags(
+            self._months, self._archive, self._deleted, self._index_all
+        )
+        self._resolved = (months, archive, deleted, target)
+        if index_recount_required(months, target):
+            self.app.push_screen(
+                ConfirmScreen(
+                    INDEX_RECOUNT_TITLE,
+                    INDEX_RECOUNT_BODY,
+                    ok_label="Re-index",
+                ),
+                self._after_recount_confirm,
+            )
+            return
+        self._begin_index()
+
+    def _after_recount_confirm(self, confirmed: bool) -> None:
+        if not confirmed:
+            leave_mode(self)
+            return
+        reset_index_counts()
+        self._begin_index()
+
+    def _begin_index(self) -> None:
+        months, archive, deleted, target = self._resolved
+        remember_index_run(months, target)
         self._running = True
         self._run_index(months, archive, deleted)
 
