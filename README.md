@@ -44,6 +44,7 @@ Python 3.10+ is required.
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -e .
+python3 -m unittest discover tests/
 ```
 
 Then run:
