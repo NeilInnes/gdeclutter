@@ -54,6 +54,41 @@ def _parse_row_key(key: str) -> tuple[str, str]:
     return scope, sender
 
 
+def _pending_parent_rule(pending: dict[tuple[str, str], str], scope: str, identifier: str) -> str | None:
+    """Return the pending action for a parent, or None if that parent was not edited."""
+    if not identifier:
+        return None
+    if (scope, identifier) not in pending:
+        return None
+    return pending[(scope, identifier)]
+
+
+def row_is_covered(row: dict[str, Any], pending: dict[tuple[str, str], str] | None = None) -> bool:
+    """True when a broader pending or saved rule already covers this row."""
+    pending = pending or {}
+    scope = row.get("scope") or ""
+    if scope == "primary":
+        return False
+
+    def parent_covers(parent_scope: str, identifier: str, saved: Any) -> bool:
+        action = _pending_parent_rule(pending, parent_scope, identifier)
+        if action is not None:
+            return action not in ("-", "", None)
+        return bool(saved)
+
+    if scope == "actual":
+        return parent_covers("primary", row.get("primary_domain") or "", row.get("parent_primary_rule") or row.get("covered"))
+    return parent_covers(
+        "primary",
+        row.get("primary_domain") or "",
+        row.get("parent_primary_rule"),
+    ) or parent_covers(
+        "actual",
+        row.get("domain") or "",
+        row.get("parent_actual_rule"),
+    )
+
+
 def overlap_confirm_text(actual_count: int, email_count: int) -> str:
     parts: list[str] = []
     if actual_count:
@@ -160,28 +195,7 @@ class SenderTableScreen(Screen):
         return f"{kind}  ·  minimum {self.minimum}  ·  {window}  ·  {covered}"
 
     def _row_is_covered(self, row: dict[str, Any]) -> bool:
-        scope = row.get("scope") or self.view
-        if scope == "primary":
-            return False
-        if scope == "actual":
-            key = ("primary", row.get("primary_domain") or "")
-            if key in self.pending:
-                return self.pending[key] not in ("-", "", None)
-            return bool(row.get("covered"))
-        for parent_scope, ident in (
-            ("primary", row.get("primary_domain") or ""),
-            ("actual", row.get("domain") or ""),
-        ):
-            key = (parent_scope, ident)
-            if key in self.pending:
-                if self.pending[key] not in ("-", "", None):
-                    return True
-                continue
-            if parent_scope == "primary" and row.get("parent_primary_rule"):
-                return True
-            if parent_scope == "actual" and row.get("parent_actual_rule"):
-                return True
-        return bool(row.get("covered"))
+        return row_is_covered(row, self.pending)
 
     def _apply_pending(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for row in rows:
