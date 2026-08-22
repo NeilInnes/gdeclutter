@@ -7,7 +7,7 @@ on:
 
 jobs:
   # ==========================================
-  # JOB 1: LINUX (Using your Dockerfile)
+  # JOB 1: LINUX (binary)
   # ==========================================
   build-linux:
     name: Build Linux (${{ matrix.arch }})
@@ -100,7 +100,7 @@ jobs:
           files: dist/${{ matrix.binary_name }}
 
   # ==========================================
-  # JOB 3: PUBLISH DOCKER CONTAINERS
+  # JOB 3: DOCKER CONTAINERS
   # ==========================================
   publish-container:
     name: Publish to GitHub Container Registry
