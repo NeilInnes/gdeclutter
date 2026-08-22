@@ -1,5 +1,6 @@
 import os
 import sys
+import certifi
 
 if sys.platform.startswith('win'):
     icon_path = 'assets/icon.ico'
