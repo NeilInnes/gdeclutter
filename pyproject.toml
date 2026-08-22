@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "A local CLI tool to index and declutter Gmail inboxes using IMAP and XML filters."
 authors = [{ name = "Neil Innes", email = "thrasheruk@skatendestroy.co.uk" }]
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
     "textual>=0.40.0",
