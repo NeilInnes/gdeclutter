@@ -42,7 +42,7 @@ jobs:
           files: ./gdeclutter-linux-${{ matrix.arch }}
 
 
-# ==========================================
+  # ==========================================
   # JOB 2: MACOS & WINDOWS (Native PyInstaller)
   # ==========================================
   build-native:
@@ -81,12 +81,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install . pyinstaller
 
-      - name: Build Binary with PyInstaller (macOS)
-        if: runner.os == 'macOS'
-        run: pyinstaller --clean --target-arch ${{ matrix.target_arch }} gdeclutter.spec
-
-      - name: Build Binary with PyInstaller (Windows)
-        if: runner.os == 'Windows'
+      - name: Build Binary with PyInstaller
+        env:
+          PYINSTALLER_TARGET_ARCH: ${{ matrix.target_arch }}
         run: pyinstaller --clean gdeclutter.spec
 
       - name: Rename Binary (macOS)

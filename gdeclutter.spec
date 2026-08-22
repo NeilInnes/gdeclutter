@@ -1,14 +1,14 @@
-# gdeclutter.spec
-
+import os
 import sys
 
-# Dynamically pick the right icon format based on the OS
 if sys.platform.startswith('win'):
     icon_path = 'assets/icon.ico'
 elif sys.platform == 'darwin':
     icon_path = 'assets/icon.icns'
 else:
-    icon_path = None  # Linux doesn't embed icons this way
+    icon_path = None
+
+target_arch = os.environ.get('PYINSTALLER_TARGET_ARCH', None)
 
 block_cipher = None
 
@@ -54,7 +54,7 @@ exe = EXE(
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch=None,
+    target_arch=target_arch,
     codesign_identity=None,
     entitlements_file=None,
 )
