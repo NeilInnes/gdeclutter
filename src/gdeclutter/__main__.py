@@ -2,7 +2,8 @@ import os
 import sys
 from gdeclutter.cli import main
 
-def setup_runtime_environment() -> None:"""Ensure PyInstaller binary bundles find bundled resources and writeable caches."""
+def setup_runtime_environment() -> None:
+    """Ensure PyInstaller binary bundles find bundled resources and writeable caches."""
     if getattr(sys, "frozen", False):
         # We are running inside a PyInstaller binary bundle
         bundle_dir = getattr(
