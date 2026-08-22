@@ -2,8 +2,8 @@
 block_cipher = None
 
 a = Analysis(
-    ['/usr/local/bin/gdeclutter'],
-    pathex=[],
+    ['src/gdeclutter/__main__.py'],
+    pathex=['src'],
     binaries=[],
     datas=[('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui')],
     hiddenimports=[],

@@ -28,7 +28,7 @@ jobs:
 
       - name: Build Docker image (Builder stage only)
         run: |
-          docker build --platform ${{ matrix.platform }} --target builder -t gdeclutter-builder .
+          docker build --file ./docker/Dockerfile --platform ${{ matrix.platform }} --target builder -t gdeclutter-builder .
 
       - name: Extract binary from Docker
         run: |
@@ -138,6 +138,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
+          file: ./docker/Dockerfile
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
