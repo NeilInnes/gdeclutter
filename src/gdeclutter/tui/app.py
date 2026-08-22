@@ -75,6 +75,7 @@ class SenderTableScreen(Screen):
         Binding("d", "set_rule('D')", "Delete", show=False, priority=True),
         Binding("c", "set_rule('-')", "Clear", show=False, priority=True),
         Binding("tab", "toggle_view", "Toggle", show=False, priority=True),
+        Binding("x", "toggle_covered", "Covered", show=False, priority=True),
         Binding("s", "save_and_exit", "Save", show=False, priority=True),
         Binding("q", "back", "Menu", show=False, priority=True),
         Binding("escape", "back", "Menu", show=False, priority=True),
@@ -101,6 +102,7 @@ class SenderTableScreen(Screen):
         self.minimum = minimum
         self.months = months
         self.rules_only = rules_only
+        self.hide_covered = not rules_only
         self.pending: dict[tuple[str, str], str] = {}
         self._rows: list[dict[str, Any]] = []
         self._pending_action: tuple[str, str, str] | None = None
@@ -128,7 +130,11 @@ class SenderTableScreen(Screen):
 
     def _keys_help(self) -> str:
         tab = "Tab all/primary/actual/email" if self.rules_only else "Tab primary/actual/email"
-        return f"L label  ·  A archive  ·  D delete  ·  C clear  ·  {tab}  ·  S save  ·  Esc menu"
+        keys = f"L label  ·  A archive  ·  D delete  ·  C clear  ·  {tab}"
+        if not self.rules_only:
+            covered = "X show covered" if self.hide_covered else "X hide covered"
+            keys = f"{keys}  ·  {covered}"
+        return f"{keys}  ·  S save  ·  Esc menu"
 
     def _show_type(self) -> bool:
         return self.rules_only and self.view == "all"
@@ -149,7 +155,8 @@ class SenderTableScreen(Screen):
             window = f"in last {self.months} month" + ("s" if self.months != 1 else "")
         else:
             window = "all time"
-        return f"{kind}  ·  minimum {self.minimum}  ·  {window}"
+        covered = "covered hidden" if self.hide_covered else "covered shown"
+        return f"{kind}  ·  minimum {self.minimum}  ·  {window}  ·  {covered}"
 
     def _row_is_covered(self, row: dict[str, Any]) -> bool:
         scope = row.get("scope") or self.view
@@ -222,6 +229,8 @@ class SenderTableScreen(Screen):
                 rules_only=self.rules_only,
             )
         rows = self._apply_pending(rows)
+        if not self.rules_only and self.hide_covered:
+            rows = [row for row in rows if not self._row_is_covered(row)]
         self._rows = rows
         table = self.query_one("#senders", DataTable)
         table.clear(columns=True)
@@ -338,6 +347,12 @@ class SenderTableScreen(Screen):
         except ValueError:
             index = 0
         self.view = cycle[(index + 1) % len(cycle)]
+        self._reload()
+
+    def action_toggle_covered(self) -> None:
+        if self.rules_only:
+            return
+        self.hide_covered = not self.hide_covered
         self._reload()
 
     def action_save_and_exit(self) -> None:

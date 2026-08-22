@@ -58,7 +58,7 @@ python3 -m gdeclutter --help
 
 1. **Config** — save your Gmail address, App Password, and analysis defaults.
 2. **Index** — count mail by sender and domain (resumable). If you **widen** the month window or **change** the Index target, GDeclutter asks before clearing counts and re-indexing (rules are kept).
-3. **Analysis** — assign Label / Archive / Delete rules. Starts on **primary domains** (e.g. `mydomain.com`); Tab cycles to actual domains (`mail.mydomain.com`) then email addresses. Senders that already have a rule stay visible even if they are below the minimum count. Rows covered by a broader rule are shown in orange and cannot have their own rule.
+3. **Analysis** — assign Label / Archive / Delete rules. Starts on **primary domains** (e.g. `mydomain.com`); Tab cycles to actual domains (`mail.mydomain.com`) then email addresses. Senders that already have a rule stay visible even if they are below the minimum count. Rows covered by a broader rule are hidden by default (press **X** to show them in orange; they cannot have their own rule).
 4. **Export** — write `export/mailFilters.xml` (path is relative to the directory you run `gdeclutter` from). Export is blocked until at least one rule exists.
 5. **Gmail** — delete any existing filters that mention `{GDeclutter_Managed}`, then import the XML. Select the GDeclutter filters and tick **Apply new filters to existing email** (recommended so mail already in the mailbox is processed).
 
@@ -124,7 +124,8 @@ Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gd
 | D | Delete (trash) |
 | C | Clear rule |
 | Tab | Cycle views: Analysis starts on primary domain, then actual domain, then email. Rules starts on all rules, then the same three views. |
-| Orange row | Covered by a broader rule (primary covers actual and email; actual covers email). L/A/D/C are disabled. |
+| X | Analysis: show or hide rows covered by a broader rule (hidden by default). |
+| Orange row | Covered by a broader rule (primary covers actual and email; actual covers email). Hidden until you press X. L/A/D/C are disabled. |
 | S | Save and return to menu |
 | Esc | Return to menu (asks before discarding unsaved rule changes) |
 
