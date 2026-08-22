@@ -1,6 +1,7 @@
 import os
 import sys
 import certifi
+from PyInstaller.utils.hooks import collect_data_files
 
 if sys.platform.startswith('win'):
     icon_path = 'assets/icon.ico'
@@ -17,8 +18,10 @@ a = Analysis(
     ['src/gdeclutter/__main__.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui'), (certifi.where(), 'certifi')],
-    hiddenimports=[],
+    datas=[
+        ('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui'),
+        (certifi.where(), 'certifi'),
+    ] + collect_data_files('tldextract'),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
