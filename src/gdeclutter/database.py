@@ -407,6 +407,7 @@ def _finalize_rows(rows: list[sqlite3.Row], *, view: str) -> list[dict[str, Any]
             item["covered"] = bool(parent_primary or parent_actual)
         else:
             item["covered"] = False
+        item["has_child_rules"] = bool(item.get("has_child_rules"))
         results.append(item)
     return results
 
@@ -460,7 +461,17 @@ def list_analysis_rows(
                 SELECT r.action FROM senders ps
                 JOIN rules r ON r.sender_id = ps.id AND r.rule_scope = 'primary'
                 WHERE ps.email_address = '@@' || s.primary_domain
-            ) AS rule
+            ) AS rule,
+            (
+                SELECT 1 FROM rules r
+                JOIN senders cs ON cs.id = r.sender_id
+                WHERE cs.primary_domain = s.primary_domain
+                  AND (
+                    r.rule_scope = 'actual'
+                    OR (r.rule_scope = 'email' AND cs.email_address NOT LIKE '@%')
+                  )
+                LIMIT 1
+            ) AS has_child_rules
         FROM senders s
         LEFT JOIN monthly_stats m ON m.sender_id = s.id
         WHERE s.primary_domain IS NOT NULL AND s.primary_domain != ''
@@ -486,7 +497,15 @@ def list_analysis_rows(
                 SELECT r.action FROM senders ps
                 JOIN rules r ON r.sender_id = ps.id AND r.rule_scope = 'primary'
                 WHERE ps.email_address = '@@' || s.primary_domain
-            ) AS parent_primary_rule
+            ) AS parent_primary_rule,
+            (
+                SELECT 1 FROM rules r
+                JOIN senders cs ON cs.id = r.sender_id
+                WHERE r.rule_scope = 'email'
+                  AND cs.domain = s.domain
+                  AND cs.email_address NOT LIKE '@%'
+                LIMIT 1
+            ) AS has_child_rules
         FROM senders s
         LEFT JOIN monthly_stats m ON m.sender_id = s.id
         WHERE s.email_address NOT LIKE '@@%'
@@ -574,6 +593,26 @@ def list_overlapping_rules(
         ).fetchall()
         return [dict(row) for row in rows]
     return []
+
+
+def list_child_rules(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Actual-domain and email rules with their parent domain keys."""
+    rows = conn.execute(
+        """
+        SELECT r.rule_scope AS scope,
+               CASE
+                 WHEN r.rule_scope = 'actual' THEN s.domain
+                 ELSE s.email_address
+               END AS identifier,
+               s.domain AS domain,
+               s.primary_domain AS primary_domain
+        FROM rules r
+        JOIN senders s ON s.id = r.sender_id
+        WHERE r.rule_scope IN ('actual', 'email')
+          AND (r.rule_scope = 'actual' OR s.email_address NOT LIKE '@%')
+        """
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def delete_child_rules(conn: sqlite3.Connection, scope: str, identifier: str) -> None:

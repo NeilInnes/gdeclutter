@@ -142,6 +142,8 @@ def _analysis_records(rows: list[dict], *, include_type: bool = False) -> list[d
         record = {}
         if include_type:
             record["Type"] = row.get("type") or row.get("scope") or ""
+        if row["rule"] == "-" and row.get("has_child_rules"):
+            row["rule"] = "*"
         record.update(
             {
                 "Sender": row["sender"],

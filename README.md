@@ -126,6 +126,7 @@ Index fetches From/Date headers in batches of 100 (`FETCH_BATCH_SIZE` in `src/gd
 | Tab | Cycle views: Analysis starts on primary domain, then actual domain, then email. Rules starts on all rules, then the same three views. |
 | X | Analysis: show or hide rows covered by a broader rule (hidden by default). |
 | Orange row | Covered by a broader rule (primary covers actual and email; actual covers email). Hidden until you press X. L/A/D/C are disabled. |
+| `*` in the rule | This primary or actual domain has narrower rules underneath. |
 | S | Save and return to menu |
 | Esc | Return to menu (asks before discarding unsaved rule changes) |
 

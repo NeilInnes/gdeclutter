@@ -211,6 +211,19 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(all(row["covered"] for row in emails))
         self.assertEqual({row["sender"] for row in actuals}, {"mail.shop.com", "spam.mail.shop.com"})
 
+    def test_has_child_rules_flag(self) -> None:
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "a@mail.shop.com", "mail.shop.com", now)
+            record_message(conn, "b@other.com", "other.com", now)
+            set_rule(conn, scope="email", identifier="a@mail.shop.com", action="L")
+            primaries = {row["sender"]: row for row in list_analysis_rows(conn, view="primary", minimum=1, months=0)}
+            actuals = {row["sender"]: row for row in list_analysis_rows(conn, view="actual", minimum=1, months=0)}
+        self.assertTrue(primaries["shop.com"]["has_child_rules"])
+        self.assertFalse(primaries["other.com"]["has_child_rules"])
+        self.assertTrue(actuals["mail.shop.com"]["has_child_rules"])
+        self.assertFalse(actuals["other.com"]["has_child_rules"])
+
     def test_primary_rule_deletes_child_rules(self) -> None:
         now = datetime.now()
         with db_session() as conn:

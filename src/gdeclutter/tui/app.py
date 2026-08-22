@@ -16,6 +16,7 @@ from gdeclutter.database import (
     RULES_VIEWS,
     db_session,
     list_analysis_rows,
+    list_child_rules,
     list_overlapping_rules,
     save_pending_rules,
 )
@@ -133,7 +134,7 @@ class SenderTableScreen(Screen):
         keys = f"L label  ·  A archive  ·  D delete  ·  C clear  ·  {tab}"
         if not self.rules_only:
             covered = "X show covered" if self.hide_covered else "X hide covered"
-            keys = f"{keys}  ·  {covered}"
+            keys = f"{keys}  ·  {covered}  ·  * narrower rules"
         return f"{keys}  ·  S save  ·  Esc menu"
 
     def _show_type(self) -> bool:
@@ -209,6 +210,7 @@ class SenderTableScreen(Screen):
                     "domain": ident if scope != "email" else actual_domain(ident),
                     "primary_domain": ident if scope == "primary" else primary_domain(ident),
                     "covered": False,
+                    "has_child_rules": False,
                     "parent_primary_rule": None,
                     "parent_actual_rule": None,
                 }
@@ -216,6 +218,37 @@ class SenderTableScreen(Screen):
         if self.rules_only:
             rows = [row for row in rows if row["rule"] != "-"]
         return rows
+
+    def _apply_child_flags(self, rows: list[dict[str, Any]], child_rules: list[dict[str, Any]]) -> None:
+        children: dict[tuple[str, str], dict[str, Any]] = {
+            (item["scope"], item["identifier"]): item for item in child_rules
+        }
+        for (scope, ident), action in self.pending.items():
+            if scope == "primary":
+                continue
+            if action in ("-", "", None):
+                children.pop((scope, ident), None)
+                continue
+            children[(scope, ident)] = {
+                "scope": scope,
+                "identifier": ident,
+                "domain": ident if scope == "actual" else actual_domain(ident),
+                "primary_domain": primary_domain(ident),
+            }
+        primaries = {item["primary_domain"] for item in children.values() if item.get("primary_domain")}
+        actuals = {
+            item["domain"]
+            for item in children.values()
+            if item["scope"] == "email" and item.get("domain")
+        }
+        for row in rows:
+            scope = row.get("scope")
+            if scope == "primary":
+                row["has_child_rules"] = row["sender"] in primaries
+            elif scope == "actual":
+                row["has_child_rules"] = row["sender"] in actuals
+            else:
+                row["has_child_rules"] = False
 
     def _reload(self) -> None:
         self.query_one("#mode-subtitle", Static).update(self._subtitle())
@@ -228,7 +261,9 @@ class SenderTableScreen(Screen):
                 months=self.months,
                 rules_only=self.rules_only,
             )
+            child_rules = list_child_rules(conn)
         rows = self._apply_pending(rows)
+        self._apply_child_flags(rows, child_rules)
         if not self.rules_only and self.hide_covered:
             rows = [row for row in rows if not self._row_is_covered(row)]
         self._rows = rows
@@ -262,7 +297,9 @@ class SenderTableScreen(Screen):
             style = COVERED_STYLE[row_index % 2]
         else:
             style = STYLE_MAP.get(rule, STYLE_MAP["-"])[row_index % 2]
-        display_rule = f"[ {rule} ]" if rule != "-" else "[ - ]"
+        if rule == "-" and row.get("has_child_rules"):
+            rule = "*"
+        display_rule = f" [ {rule} ] " if rule != "-" else f" [ - ] "
         styled_cells = [
             Text(str(cell), style=style, justify="left" if idx < (2 if not self._show_type() else 3) else "center")
             for idx, cell in enumerate(values[:-1])
