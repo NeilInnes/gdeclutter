@@ -16,7 +16,7 @@ a = Analysis(
     ['src/gdeclutter/__main__.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui')],
+    datas=[('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui'), (certifi.where(), 'certifi')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
