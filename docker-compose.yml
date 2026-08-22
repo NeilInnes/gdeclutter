@@ -1,0 +1,12 @@
+services:
+  gdeclutter:
+    image: 'gdeclutter'
+    build:
+      context: .
+      dockerfile: ./docker/Dockerfile
+    tty: true
+    stdin_open: true
+    volumes:
+      - ./import:/app/import/
+      - ./export:/app/export/
+      - ~/.gdeclutter/:/root/.gdeclutter
