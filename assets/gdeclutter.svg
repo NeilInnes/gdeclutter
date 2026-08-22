@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Dark Terminal App Background -->
+  <rect width="512" height="512" rx="112" fill="#1e1e1e" />
+  
+  <!-- Envelope Body -->
+  <rect x="96" y="144" width="320" height="224" rx="32" fill="none" stroke="#f8f8f2" stroke-width="32" />
+  
+  <!-- Envelope Flap (Gmail Red Accent) -->
+  <path d="M 96 144 L 256 264 L 416 144" fill="none" stroke="#ff5555" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" />
+  
+  <!-- CLI Terminal Prompt ">" (Hacker Green) -->
+  <path d="M 190 275 L 220 295 L 190 315" fill="none" stroke="#50fa7b" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />
+  
+  <!-- CLI Terminal Prompt "_" -->
+  <line x1="240" y1="315" x2="280" y2="315" stroke="#50fa7b" stroke-width="24" stroke-linecap="round" />
+</svg>

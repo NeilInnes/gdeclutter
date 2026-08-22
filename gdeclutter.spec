@@ -1,4 +1,15 @@
 # gdeclutter.spec
+
+import sys
+
+# Dynamically pick the right icon format based on the OS
+if sys.platform.startswith('win'):
+    icon_path = 'assets/icon.ico'
+elif sys.platform == 'darwin':
+    icon_path = 'assets/icon.icns'
+else:
+    icon_path = None  # Linux doesn't embed icons this way
+
 block_cipher = None
 
 a = Analysis(
@@ -33,6 +44,7 @@ exe = EXE(
     a.datas,
     [],
     name='gdeclutter',
+    icon=icon_path,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
