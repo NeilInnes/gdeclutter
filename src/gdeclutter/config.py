@@ -210,6 +210,20 @@ NO_RULES_TITLE = "No rules yet."
 NO_RULES_BODY = (
     "Run Index, then create rules in Analysis — or Import a Gmail filter export first."
 )
+RESET_INDEX_TITLE = "Reset index?"
+RESET_INDEX_BODY = (
+    "Clears indexed senders, counts, and resume position.\n"
+    "Rules, imported filters, credentials, and settings are kept."
+)
+RESET_RULES_TITLE = "Reset rules?"
+RESET_RULES_BODY = (
+    "Clears Label / Archive / Delete rules and imported filters.\n"
+    "Indexed senders, counts, credentials, and settings are kept."
+)
+RESET_ALL_TITLE = "Reset GDeclutter?"
+RESET_ALL_BODY = (
+    "This wipes the local database, including credentials, index data, and rules."
+)
 
 
 def validate_config_value(key: str, value: str) -> Optional[str]:

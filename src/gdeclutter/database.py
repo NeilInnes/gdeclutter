@@ -226,20 +226,7 @@ def reset_db(db_path: Optional[pathlib.Path] = None) -> bool:
 
 
 def reset_index(db_path: Optional[pathlib.Path] = None) -> None:
-    """Clear index data, rules, imported filters, and resume UIDs. Keep credentials and prefs."""
-    with db_session(db_path) as conn:
-        conn.execute("DELETE FROM monthly_stats")
-        conn.execute("DELETE FROM rules")
-        conn.execute("DELETE FROM senders")
-        conn.execute("DELETE FROM filters")
-        conn.execute("DELETE FROM config_state WHERE key LIKE 'state_uid_%'")
-        conn.execute(
-            "DELETE FROM config_state WHERE key IN ('state_index_months', 'state_index_target')"
-        )
-
-
-def reset_index_counts(db_path: Optional[pathlib.Path] = None) -> None:
-    """Clear indexed counts and resume UIDs. Keep rules, filters, and config."""
+    """Clear monthly stats, senders, and resume UIDs. Keep rules, filters, and config."""
     with db_session(db_path) as conn:
         saved = list_managed_rules_for_export(conn)
         conn.execute("DELETE FROM monthly_stats")
@@ -258,6 +245,24 @@ def reset_index_counts(db_path: Optional[pathlib.Path] = None) -> None:
             else:
                 identifier = str(row["email_address"])
             set_rule(conn, scope=scope, identifier=identifier, action=row["action"])
+
+
+def reset_index_counts(db_path: Optional[pathlib.Path] = None) -> None:
+    """Clear indexed counts and resume UIDs. Keep rules, filters, and config."""
+    reset_index(db_path)
+
+
+def reset_rules(db_path: Optional[pathlib.Path] = None) -> None:
+    """Clear rules and imported filters. Keep indexed senders, counts, and config."""
+    with db_session(db_path) as conn:
+        conn.execute("DELETE FROM rules")
+        conn.execute("DELETE FROM filters")
+        conn.execute(
+            """
+            DELETE FROM senders
+            WHERE id NOT IN (SELECT sender_id FROM monthly_stats)
+            """
+        )
 
 
 def actual_placeholder(domain: str) -> str:

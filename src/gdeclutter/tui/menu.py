@@ -10,8 +10,20 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from gdeclutter import __version__
-from gdeclutter.config import NO_RULES_BODY, NO_RULES_TITLE, int_pref, is_configured, seed_defaults
-from gdeclutter.database import has_indexed, has_rules, init_db, reset_db, reset_index
+from gdeclutter.config import (
+    NO_RULES_BODY,
+    NO_RULES_TITLE,
+    RESET_ALL_BODY,
+    RESET_ALL_TITLE,
+    RESET_INDEX_BODY,
+    RESET_INDEX_TITLE,
+    RESET_RULES_BODY,
+    RESET_RULES_TITLE,
+    int_pref,
+    is_configured,
+    seed_defaults,
+)
+from gdeclutter.database import has_indexed, has_rules, init_db, reset_db, reset_index, reset_rules
 from gdeclutter.tui.common import CSS_PATH
 from gdeclutter.tui.config_app import ConfigScreen
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
@@ -33,6 +45,7 @@ MENU_ITEMS = (
     ("rules", "Rules"),
     ("export", "Export"),
     ("reset-index", "Reset index"),
+    ("reset-rules", "Reset rules"),
     ("reset", "Reset all"),
     ("exit", "Exit"),
 )
@@ -47,8 +60,8 @@ class MenuScreen(Screen):
         Binding("5", "pick('rules')", "Rules", show=False, priority=True),
         Binding("6", "pick('export')", "Export", show=False, priority=True),
         Binding("7", "pick('reset-index')", "Reset index", show=False, priority=True),
-        Binding("8", "pick('reset')", "Reset all", show=False, priority=True),
-        Binding("9", "pick('exit')", "Exit", show=False, priority=True),
+        Binding("8", "pick('reset-rules')", "Reset rules", show=False, priority=True),
+        Binding("9", "pick('reset')", "Reset all", show=False, priority=True),
         Binding("q", "pick('exit')", "Exit", show=False, priority=True),
         Binding("escape", "pick('exit')", "Exit", show=False, priority=True),
     ]
@@ -139,19 +152,28 @@ class MenuScreen(Screen):
         if choice == "reset-index":
             self.app.push_screen(
                 ConfirmScreen(
-                    "Reset index?",
-                    "Clears indexed senders, counts, resume position, rules, and imported filters.\n"
-                    "Credentials and settings are kept.",
+                    RESET_INDEX_TITLE,
+                    RESET_INDEX_BODY,
                     ok_label="Reset index",
                 ),
                 self._after_reset_index_confirm,
             )
             return
+        if choice == "reset-rules":
+            self.app.push_screen(
+                ConfirmScreen(
+                    RESET_RULES_TITLE,
+                    RESET_RULES_BODY,
+                    ok_label="Reset rules",
+                ),
+                self._after_reset_rules_confirm,
+            )
+            return
         if choice == "reset":
             self.app.push_screen(
                 ConfirmScreen(
-                    "Reset GDeclutter?",
-                    "This wipes the local database, including credentials, index data, and rules.",
+                    RESET_ALL_TITLE,
+                    RESET_ALL_BODY,
                     ok_label="Reset",
                 ),
                 self._after_reset_confirm,
@@ -169,7 +191,18 @@ class MenuScreen(Screen):
         self.app.push_screen(
             AlertScreen(
                 "Index reset",
-                "Indexed mail, rules, and imported filters were cleared. Config is unchanged. Run Index again.",
+                "Indexed senders and counts were cleared. Rules and config are unchanged. Run Index again.",
+            )
+        )
+
+    def _after_reset_rules_confirm(self, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        reset_rules()
+        self.app.push_screen(
+            AlertScreen(
+                "Rules reset",
+                "Rules and imported filters were cleared. Indexed mail and config are unchanged.",
             )
         )
 

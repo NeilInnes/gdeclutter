@@ -8,6 +8,14 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, Static
 
+from gdeclutter.config import (
+    RESET_ALL_BODY,
+    RESET_ALL_TITLE,
+    RESET_INDEX_BODY,
+    RESET_INDEX_TITLE,
+    RESET_RULES_BODY,
+    RESET_RULES_TITLE,
+)
 from gdeclutter.tui.common import CSS_PATH
 
 
@@ -96,27 +104,24 @@ class ResetApp(App[bool]):
 
     CSS_PATH = CSS_PATH
 
-    def __init__(self, *, index_only: bool = False) -> None:
+    def __init__(self, *, mode: str = "index") -> None:
         super().__init__()
-        self._index_only = index_only
+        self._mode = mode
 
     def on_mount(self) -> None:
-        if self._index_only:
+        if self._mode == "index":
             self.push_screen(
-                ConfirmScreen(
-                    "Reset index?",
-                    "Clears indexed senders, counts, resume position, rules, and imported filters.\n"
-                    "Credentials and settings are kept.",
-                    ok_label="Reset index",
-                ),
+                ConfirmScreen(RESET_INDEX_TITLE, RESET_INDEX_BODY, ok_label="Reset index"),
+                self.exit,
+            )
+            return
+        if self._mode == "rules":
+            self.push_screen(
+                ConfirmScreen(RESET_RULES_TITLE, RESET_RULES_BODY, ok_label="Reset rules"),
                 self.exit,
             )
             return
         self.push_screen(
-            ConfirmScreen(
-                "Reset GDeclutter?",
-                "This wipes the local database, including credentials, index data, and rules.",
-                ok_label="Reset",
-            ),
+            ConfirmScreen(RESET_ALL_TITLE, RESET_ALL_BODY, ok_label="Reset"),
             self.exit,
         )

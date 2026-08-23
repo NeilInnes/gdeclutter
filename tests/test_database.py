@@ -25,7 +25,9 @@ from gdeclutter.database import (
     record_message,
     replace_filters,
     reset_db,
+    reset_index,
     reset_index_counts,
+    reset_rules,
     set_rule,
 )
 import gdeclutter.database as database
@@ -118,9 +120,9 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(cutoff_year_month(12, date(2026, 8, 21)), "2025-09")
         self.assertIsNone(cutoff_year_month(0))
 
-    def test_reset_index_keeps_config(self) -> None:
+    def test_reset_index_keeps_rules_and_config(self) -> None:
         from gdeclutter.config import set_uid
-        from gdeclutter.database import count_rules, count_senders, reset_index
+        from gdeclutter.database import count_filters, count_rules
 
         set_value("email", "user@gmail.com")
         set_value("app_password", "secretpass")
@@ -131,7 +133,6 @@ class DatabaseTests(unittest.TestCase):
             record_message(conn, "news@shop.com", "shop.com", now)
             set_rule(conn, scope="email", identifier="news@shop.com", action="L")
             replace_filters(conn, [("<entry>keep</entry>", 0)])
-            self.assertGreater(count_senders(conn), 0)
             self.assertGreater(count_rules(conn), 0)
 
         reset_index()
@@ -141,11 +142,37 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(get_value("app_password"), "secretpass")
         self.assertEqual(get_value("pref_min_emails"), "3")
         self.assertEqual(get_value("state_uid_INBOX"), "")
+        self.assertFalse(has_indexed())
         with db_session() as conn:
-            self.assertEqual(count_senders(conn), 0)
+            self.assertEqual(count_rules(conn), 1)
+            total, _ = count_filters(conn)
+            self.assertEqual(total, 1)
+            rows = list_analysis_rows(conn, view="email", minimum=0, months=0, rules_only=True)
+            self.assertEqual(rows[0]["sender"], "news@shop.com")
+            self.assertEqual(rows[0]["rule"], "L")
+
+    def test_reset_rules_keeps_index_and_config(self) -> None:
+        from gdeclutter.config import set_uid
+        from gdeclutter.database import count_filters, count_rules, count_senders
+
+        set_value("email", "user@gmail.com")
+        set_uid("INBOX", 99)
+        now = datetime.now()
+        with db_session() as conn:
+            record_message(conn, "news@shop.com", "shop.com", now)
+            set_rule(conn, scope="email", identifier="news@shop.com", action="L")
+            replace_filters(conn, [("<entry>keep</entry>", 0)])
+
+        reset_rules()
+
+        self.assertEqual(get_value("email"), "user@gmail.com")
+        self.assertEqual(get_value("state_uid_INBOX"), "99")
+        self.assertTrue(has_indexed())
+        with db_session() as conn:
             self.assertEqual(count_rules(conn), 0)
-            rows = conn.execute("SELECT raw_xml_entry FROM filters").fetchall()
-            self.assertEqual(len(rows), 0)
+            total, _ = count_filters(conn)
+            self.assertEqual(total, 0)
+            self.assertGreater(count_senders(conn), 0)
 
     def test_reset_db(self) -> None:
         self.assertTrue(self.db_path.exists())

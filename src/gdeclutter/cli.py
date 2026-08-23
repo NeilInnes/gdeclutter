@@ -27,6 +27,12 @@ from gdeclutter.config import (
     IMPORT_REPLACE_TITLE,
     INDEX_RECOUNT_BODY,
     INDEX_RECOUNT_TITLE,
+    RESET_ALL_BODY,
+    RESET_ALL_TITLE,
+    RESET_INDEX_BODY,
+    RESET_INDEX_TITLE,
+    RESET_RULES_BODY,
+    RESET_RULES_TITLE,
     INDEX_TARGETS,
     get_all,
     get_value,
@@ -47,6 +53,7 @@ from gdeclutter.database import (
     reset_db,
     reset_index,
     reset_index_counts,
+    reset_rules,
 )
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
@@ -291,8 +298,8 @@ def main(ctx: click.Context, no_tui: bool) -> None:
                View rules (TUI) or export a table (non-interactive)
       export   [PATH]
                Write Gmail-compatible filter XML (default: export/mailFilters.xml)
-      reset    [--index] [--yes]
-               Wipe local data (--index keeps credentials and settings)
+      reset    [--index] [--rules] [--all] [--yes]
+               Reset index (default), rules, or everything
     """
     ctx.ensure_object(dict)
     ctx.obj["no_tui"] = no_tui
@@ -551,48 +558,70 @@ def export(xml_path: pathlib.Path | None, no_tui: bool) -> None:
     "--index",
     "index_only",
     is_flag=True,
-    help="Clear index, rules, and imported filters. Keep credentials and settings.",
+    help="Clear indexed senders and counts. Keep rules and config. (default)",
+)
+@click.option(
+    "--rules",
+    "rules_only",
+    is_flag=True,
+    help="Clear rules and imported filters. Keep indexed mail and config.",
+)
+@click.option(
+    "--all",
+    "reset_all",
+    is_flag=True,
+    help="Wipe everything, including credentials.",
 )
 @click.option("--yes", "assume_yes", is_flag=True, help="Do not prompt for confirmation.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
-def reset(index_only: bool, assume_yes: bool, no_tui: bool) -> None:
-    """Reset local data. Default wipes everything; --index keeps config."""
+def reset(index_only: bool, rules_only: bool, reset_all: bool, assume_yes: bool, no_tui: bool) -> None:
+    """Reset local data. Default clears the index; --rules or --all select other scopes."""
     try:
+        chosen = [name for name, flag in (("index", index_only), ("rules", rules_only), ("all", reset_all)) if flag]
+        if len(chosen) > 1:
+            raise GDeclutterError(
+                "Choose only one of --index, --rules, or --all.",
+                "Omit the flags to reset the index.",
+            )
+        mode = chosen[0] if chosen else "index"
+        titles = {"index": RESET_INDEX_TITLE, "rules": RESET_RULES_TITLE, "all": RESET_ALL_TITLE}
+        bodies = {"index": RESET_INDEX_BODY, "rules": RESET_RULES_BODY, "all": RESET_ALL_BODY}
         if not assume_yes:
             if _no_tui(no_tui):
-                prompt = (
-                    "Reset the index? This clears senders, counts, rules, and imported filters, but keeps config."
-                    if index_only
-                    else "Are you sure you want to completely reset GDeclutter? This will wipe all data."
-                )
+                prompt = f"{titles[mode]} {bodies[mode]}"
                 if not click.confirm(prompt):
                     click.echo("Reset cancelled.")
                     return
             else:
                 from gdeclutter.tui.dialogs import ResetApp
 
-                if not ResetApp(index_only=index_only).run():
+                if not ResetApp(mode=mode).run():
                     return
-                if index_only:
-                    reset_index()
-                    seed_defaults()
-                    return
-                reset_db()
-                init_db()
-                seed_defaults()
+                _apply_reset(mode)
                 return
-        if index_only:
-            reset_index()
-            seed_defaults()
-            click.echo("Index reset. Credentials and settings were kept. Run Index again.")
-            return
-        reset_db()
-        init_db()
-        seed_defaults()
-        click.echo("Database reset. GDeclutter is back to a fresh install.")
+        _apply_reset(mode)
+        if mode == "index":
+            click.echo("Index reset. Rules and config were kept. Run Index again.")
+        elif mode == "rules":
+            click.echo("Rules reset. Indexed mail and config were kept.")
+        else:
+            click.echo("Database reset. GDeclutter is back to a fresh install.")
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
+
+
+def _apply_reset(mode: str) -> None:
+    if mode == "index":
+        reset_index()
+        seed_defaults()
+        return
+    if mode == "rules":
+        reset_rules()
+        return
+    reset_db()
+    init_db()
+    seed_defaults()
 
 
 if __name__ == "__main__":

@@ -78,8 +78,9 @@ gdeclutter index                IMAP index
 gdeclutter analysis             Textual analysis (or table/CSV/JSON with --no-tui)
 gdeclutter rules                Textual rules (or table/CSV/JSON with --no-tui)
 gdeclutter export [PATH]        Write GDeclutter XML (default: export/mailFilters.xml)
-gdeclutter reset --index        Clear index, rules, and imported filters; keep config
-gdeclutter reset                Wipe ~/.gdeclutter/data.db (asks for confirmation)
+gdeclutter reset                Clear indexed senders and counts; keep rules and config
+gdeclutter reset --rules        Clear rules and imported filters; keep index and config
+gdeclutter reset --all          Wipe ~/.gdeclutter/data.db (asks for confirmation)
 ```
 
 `--no-tui` can go before or after the command, for example `gdeclutter --no-tui index` or `gdeclutter index --no-tui`.
