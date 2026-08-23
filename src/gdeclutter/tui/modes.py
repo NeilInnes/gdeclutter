@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import pathlib
+import statistics
 import time
+from collections import deque
 from typing import Optional
 
 from textual import work
@@ -47,12 +50,13 @@ IMPORT_WARNING = (
 
 def format_remaining(seconds: float) -> str:
     """Human remaining-time text, e.g. '~4 min remaining'."""
-    total = max(0, int(round(seconds)))
+    total = max(0, math.ceil(seconds))
     if total < 5:
         return "a few seconds remaining"
     if total < 90:
         return f"~{total} sec remaining"
     minutes = int(round(total / 60))
+    minutes = math.ceil(total / 60)
     if minutes < 90:
         return f"~{minutes} min remaining"
     hours, mins = divmod(minutes, 60)
@@ -62,21 +66,28 @@ def format_remaining(seconds: float) -> str:
 
 
 class ETACalculator:
-    """Calculates ETA using an Exponential Moving Average for smoother estimates."""
-    def __init__(self, smoothing: float = 0.3, warmup_seconds: float = 5.0):
-        self.smoothing = smoothing
-        self.warmup_seconds = warmup_seconds
-        self._rate: Optional[float] = None
+    """Calculates ETA using a rolling median with a blend of recent trends."""
+    def __init__(
+        self,
+        window_size: int = 250,
+        min_samples: int = 50,
+        recent_window: int = 25,
+        recent_bias: float = 0.1
+    ):
+        self.window_size = window_size
+        self.min_samples = min_samples
+        self.recent_window = recent_window
+        self.recent_bias = recent_bias
+
+        self._rates: deque[float] = deque(maxlen=window_size)
         self._last_time: float = 0.0
         self._last_done: int = 0
-        self._start_time: float = 0.0
 
     def start(self) -> None:
         """Reset the timer for a new folder."""
         self._last_time = time.monotonic()
-        self._start_time = self._last_time
         self._last_done = 0
-        self._rate = None
+        self._rates.clear()
 
     def get_eta(self, done: int, total: int) -> str:
         if total <= 0 or done <= 0 or done >= total:
@@ -86,21 +97,33 @@ class ETACalculator:
         delta_done = done - self._last_done
         delta_time = now - self._last_time
 
+        # Only record a new rate if we actually processed a batch
         if delta_done > 0:
-            current_rate = delta_time / delta_done
-            if self._rate is None:
-                self._rate = current_rate
-            else:
-                self._rate = (self.smoothing * current_rate) + ((1 - self.smoothing) * self._rate)
-
+            rate = delta_time / delta_done
+            self._rates.append(rate)
             self._last_done = done
             self._last_time = now
 
-        # Wait until the warmup period has passed before showing an estimate
-        if self._rate is None or (now - self._start_time) < self.warmup_seconds:
+        # Warmup: Wait until we have enough batches to form a reliable median
+        if len(self._rates) < self.min_samples:
             return "estimating…"
 
-        remaining_seconds = (total - done) * self._rate
+        # 1. Calculate the stable, long-term median
+        base_median = statistics.median(self._rates)
+
+        # 2. If we have enough samples, calculate the short-term trend and blend them
+        if len(self._rates) >= self.recent_window:
+            recent_rates = list(self._rates)[-self.recent_window:]
+            trend_median = statistics.median(recent_rates)
+
+            # Blend: 70% long-term stability, 30% short-term reality (by default)
+            effective_rate = (base_median * (1.0 - self.recent_bias)) + (trend_median * self.recent_bias)
+        else:
+            effective_rate = base_median
+
+        remaining_messages = total - done
+        remaining_seconds = remaining_messages * effective_rate
+
         return format_remaining(remaining_seconds)
 
 
@@ -248,7 +271,7 @@ class IndexScreen(Screen):
         self._stop = False
         self._running = False
         self._progress_folder: Optional[str] = None
-        self._eta_calc = ETACalculator(smoothing=0.2, warmup_seconds=15.0)
+        self._eta_calc = ETACalculator()
         self._eta_text = ""
         self._resolved: tuple[int, bool, bool, str] = (12, False, False, "inbox")
 
