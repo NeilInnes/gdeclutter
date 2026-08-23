@@ -11,3 +11,4 @@ services:
       - ./import:/app/import/
       - ./export:/app/export/
       - ~/.gdeclutter/:/root/.gdeclutter
+    network_mode: "host"
