@@ -24,6 +24,10 @@ def setup_runtime_environment() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
 
+    os.environ.setdefault("FORCE_COLOR", "1")
+    os.environ.setdefault("COLORTERM", "truecolor")
+
+
 if __name__ == "__main__":
     setup_runtime_environment()
     main()

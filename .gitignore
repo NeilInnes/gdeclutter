@@ -18,5 +18,7 @@ htmlcov/
 .idea/
 .DS_Store
 mailFilters.xml
-import/mailFilters.xml
-export/mailFilters.xml
+import/*
+export/*
+*.csv
+*.json
