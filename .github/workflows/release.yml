@@ -57,8 +57,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install . nuitka
 
-      - name: Build Binary (for arch)
+      - name: Build Binary (macos)
         if: matrix.os == 'macos-latest'
+        shell: bash
         run: |
           python -m nuitka \
             --standalone \
@@ -69,8 +70,9 @@ jobs:
             --output-filename=${{ matrix.binary_name }} \
             src/gdeclutter/__main__.py
 
-      - name: Build Binary (no arch)
+      - name: Build Binary (other)
         if: matrix.os != 'macos-latest'
+        shell: bash
         run: |
           python -m nuitka \
             --standalone \
