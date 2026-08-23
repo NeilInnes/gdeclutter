@@ -26,12 +26,21 @@ RUN python -m nuitka \
           --python-flag=-m \
           src/gdeclutter
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     ncurses-term \
     && rm -rf /var/lib/apt/lists/*
+
+FROM runtime-base AS ci-target
+
+ARG TARGETARCH
+COPY bin/${TARGETARCH}/gdeclutter /usr/local/bin/gdeclutter
+
+ENTRYPOINT ["gdeclutter"]
+
+FROM runtime-base AS default
 
 COPY --from=builder /app/gdeclutter /usr/local/bin/gdeclutter
 

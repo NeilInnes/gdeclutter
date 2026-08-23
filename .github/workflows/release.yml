@@ -64,12 +64,12 @@ jobs:
           python -m nuitka \
             --standalone \
             --onefile \
+            --onefile-tempdir-spec="{CACHE_DIR}/gdeclutter" \
             --assume-yes-for-downloads \
             --macos-target-arch=${{ matrix.target_arch }} \
             --include-package-data=tldextract \
             --include-package-data=certifi \
             --output-filename=${{ matrix.binary_name }} \
-            --lto=yes \
             --nofollow-import-to=tkinter,unittest,pydoc,doctest \
             --python-flag=-m \
             src/gdeclutter
@@ -81,11 +81,11 @@ jobs:
           python -m nuitka \
             --standalone \
             --onefile \
+            --onefile-tempdir-spec="{CACHE_DIR}/gdeclutter" \
             --assume-yes-for-downloads \
             --include-package-data=tldextract \
             --include-package-data=certifi \
             --output-filename=${{ matrix.binary_name }} \
-            --lto=yes \
             --nofollow-import-to=tkinter,unittest,pydoc,doctest \
             --python-flag=-m \
             src/gdeclutter
@@ -95,11 +95,26 @@ jobs:
         with:
           files: ${{ matrix.binary_name }}
 
+      - name: Upload Artifact for Docker (x86_64)
+        if: matrix.binary_name == 'gdeclutter-linux-x86_64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-amd64
+          path: ${{ matrix.binary_name }}
+
+      - name: Upload Artifact for Docker (ARM64)
+        if: matrix.binary_name == 'gdeclutter-linux-arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-arm64
+          path: ${{ matrix.binary_name }}
+
   # ==========================================
   # JOB 2: DOCKER CONTAINERS
   # ==========================================
   publish-container:
     name: Publish to GitHub Container Registry
+    needs: build-native
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +123,24 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Download AMD64 Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: binary-amd64
+          path: bin/amd64/
+
+      - name: Download ARM64 Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: binary-arm64
+          path: bin/arm64/
+
+      - name: Prepare Binaries
+        run: |
+          mv bin/amd64/gdeclutter-linux-x86_64 bin/amd64/gdeclutter
+          mv bin/arm64/gdeclutter-linux-arm64 bin/arm64/gdeclutter
+          chmod +x bin/amd64/gdeclutter bin/arm64/gdeclutter
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -137,6 +170,7 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
+          target: ci-target
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
