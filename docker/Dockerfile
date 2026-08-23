@@ -13,7 +13,7 @@ COPY /src ./src/
 COPY /tests ./tests/
 COPY LICENSE README.md pyproject.toml ./
 
-RUN python -m pip install --no-cache-dir . nuitka
+RUN python -m pip install --no-cache-dir . "nuitka[onefile]"
 RUN python -m unittest discover tests/
 RUN python -m nuitka \
           --standalone \
@@ -21,7 +21,8 @@ RUN python -m nuitka \
           --assume-yes-for-downloads \
           --include-package-data=tldextract \
           --output-filename=gdeclutter \
-          src/gdeclutter/__main__.py
+          --python-flag=-m \
+          src/gdeclutter
 
 FROM debian:bookworm-slim
 
