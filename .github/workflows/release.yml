@@ -58,19 +58,19 @@ jobs:
         run: python -m pip install . nuitka
 
       - name: Build Binary (for arch)
-        if: matrix.target_arch != ''
+        if: matrix.os == 'macos-latest'
         run: |
           python -m nuitka \
             --standalone \
             --onefile \
             --assume-yes-for-downloads \
-            --target-arch=${{ matrix.target_arch }} \
+            --macos-target-arch=${{ matrix.target_arch }} \
             --include-package-data=tldextract \
             --output-filename=${{ matrix.binary_name }} \
             src/gdeclutter/__main__.py
 
       - name: Build Binary (no arch)
-        if: matrix.target_arch == ''
+        if: matrix.os != 'macos-latest'
         run: |
           python -m nuitka \
             --standalone \
