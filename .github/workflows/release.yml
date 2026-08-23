@@ -7,7 +7,7 @@ on:
 jobs:
 
   # ==========================================
-  # JOB 1: MACOS & WINDOWS (Native PyInstaller)
+  # JOB 1: MACOS, LINUX & WINDOWS (Native)
   # ==========================================
   build-native:
     name: Build ${{ matrix.os_name }}
@@ -55,29 +55,35 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: python -m pip install . pyinstaller certifi
+        run: python -m pip install . nuitka
 
-      - name: Build Binary with PyInstaller
-        env:
-          PYINSTALLER_TARGET_ARCH: ${{ matrix.target_arch }}
-        run: pyinstaller --clean gdeclutter.spec
+      - name: Build Binary (for arch)
+        if: matrix.target_arch != ''
+        run: |
+          python -m nuitka \
+            --standalone \
+            --onefile \
+            --assume-yes-for-downloads \
+            --target-arch=${{ matrix.target_arch }} \
+            --include-package-data=tldextract \
+            --output-filename=${{ matrix.binary_name }} \
+            src/gdeclutter/__main__.py
 
-      - name: Rename Binary (macOS)
-        if: runner.os == 'macOS'
-        run: mv dist/gdeclutter dist/${{ matrix.binary_name }}
-
-      - name: Rename Binary (Windows)
-        if: runner.os == 'Windows'
-        run: move dist\gdeclutter.exe dist\${{ matrix.binary_name }}
-
-      - name: Rename Binary (Linux)
-        if: runner.os == 'Linux'
-        run: mv dist/gdeclutter dist/${{ matrix.binary_name }}
+      - name: Build Binary (no arch)
+        if: matrix.target_arch == ''
+        run: |
+          python -m nuitka \
+            --standalone \
+            --onefile \
+            --assume-yes-for-downloads \
+            --include-package-data=tldextract \
+            --output-filename=${{ matrix.binary_name }} \
+            src/gdeclutter/__main__.py
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/${{ matrix.binary_name }}
+          files: ${{ matrix.binary_name }}
 
   # ==========================================
   # JOB 2: DOCKER CONTAINERS

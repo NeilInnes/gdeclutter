@@ -1,24 +1,35 @@
-FROM python:3-alpine AS builder
+FROM python:3.11-slim-bookworm AS builder
 
 WORKDIR /app
 
-RUN apk add --no-cache gcc musl-dev binutils upx
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    patchelf \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY /export ./export/
 COPY /import ./import/
 COPY /src ./src/
 COPY /tests ./tests/
-COPY LICENSE README.md pyproject.toml gdeclutter.spec ./
+COPY LICENSE README.md pyproject.toml ./
 
-RUN python3 -m pip install . pyinstaller
-RUN python3 -m unittest discover tests/
-RUN pyinstaller --clean gdeclutter.spec
+RUN python -m pip install --no-cache-dir . nuitka
+RUN python -m unittest discover tests/
+RUN python -m nuitka \
+          --standalone \
+          --onefile \
+          --assume-yes-for-downloads \
+          --include-package-data=tldextract \
+          --output-filename=gdeclutter \
+          src/gdeclutter/__main__.py
 
-FROM alpine:latest
+FROM debian:bookworm-slim
 
-ENV TERM=xterm-256color \
-    COLORTERM=truecolor
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    ncurses-term \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/dist/gdeclutter /usr/local/bin/gdeclutter
+COPY --from=builder /app/gdeclutter /usr/local/bin/gdeclutter
 
 ENTRYPOINT ["gdeclutter"]
