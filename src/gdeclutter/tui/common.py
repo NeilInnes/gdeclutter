@@ -9,14 +9,14 @@ from textual.screen import Screen
 CSS = """
 Screen {
     layout: vertical;
-    background: #1e1e1e;
+    background: #1c1c1c;
 }
 
 #mode-title {
     width: 100%;
     height: auto;
-    background: #3b82f6;
-    color: white;
+    background: #0087ff;
+    color: #ffffff;
     text-style: bold;
     text-align: center;
     padding: 1;
@@ -25,7 +25,7 @@ Screen {
 #mode-subtitle {
     width: 100%;
     height: auto;
-    color: #bbbbbb;
+    color: #bcbcbc;
     text-align: center;
     padding: 1 1 0 1;
     margin-bottom: 1;
@@ -34,7 +34,7 @@ Screen {
 #mode-keys {
     width: 100%;
     height: auto;
-    color: #888888;
+    color: #808080;
     text-align: center;
     padding: 1;
 }
@@ -54,14 +54,14 @@ Screen {
 #config-panel {
     width: 72;
     height: auto;
-    background: #252525;
-    border: heavy #3b82f6;
+    background: #262626;
+    border: heavy #0087ff;
 }
 
 #settings {
     width: 100%;
     height: auto;
-    background: #252525;
+    background: #262626;
     border: none;
     padding: 0 1;
 }
@@ -69,15 +69,15 @@ Screen {
 #index-panel {
     width: 68;
     height: auto;
-    background: #252525;
-    border: heavy #3b82f6;
+    background: #262626;
+    border: heavy #0087ff;
 }
 
 #index-status,
 #index-counts {
     width: 100%;
     height: auto;
-    color: #dddddd;
+    color: #dadada;
     text-align: center;
     padding: 0 1;
 }
@@ -91,39 +91,39 @@ Screen {
     width: 100%;
     height: 1fr;
     margin: 1 2;
-    border: heavy #3b82f6;
-    background: #252525;
+    border: heavy #0087ff;
+    background: #262626;
     padding: 0 1;
 }
 
 DataTable {
     width: 100%;
     height: 1fr;
-    background: #252525;
+    background: #262626;
     margin-top: 1;
     margin-bottom: 1;
 }
 
 DataTable > .datatable--header {
-    background: #1e40af;
-    color: white;
+    background: #000087;
+    color: #ffffff;
     text-style: bold;
 }
 
 DataTable > .datatable--cursor {
-    background: #3b82f6;
-    color: white;
+    background: #0087ff;
+    color: #ffffff;
     text-style: bold;
 }
 
-.rule-none-odd { background: #333333; color: white; }
-.rule-none-even { background: #444444; color: white; }
-.rule-label-odd { background: #1b5e20; color: white; }
-.rule-label-even { background: #2e7d32; color: white; }
-.rule-archive-odd { background: #f57f17; color: black; }
-.rule-archive-even { background: #f9a825; color: black; }
-.rule-delete-odd { background: #b71c1c; color: white; }
-.rule-delete-even { background: #c62828; color: white; }
+.rule-none-odd { background: #303030; color: #ffffff; }
+.rule-none-even { background: #444444; color: #ffffff; }
+.rule-label-odd { background: #005f00; color: #ffffff; }
+.rule-label-even { background: #008700; color: #ffffff; }
+.rule-archive-odd { background: #ff8700; color: #000000; }
+.rule-archive-even { background: #ffaf00; color: #000000; }
+.rule-delete-odd { background: #af0000; color: #ffffff; }
+.rule-delete-even { background: #d70000; color: #ffffff; }
 
 EditValueScreen,
 ChoiceScreen,
@@ -137,8 +137,8 @@ ExportScreen {
 #dialog {
     width: 68;
     height: auto;
-    background: #252525;
-    border: double #3b82f6;
+    background: #262626;
+    border: double #0087ff;
     padding: 1 2;
 }
 
@@ -149,21 +149,21 @@ ExportScreen {
 
 #dialog Input {
     margin-bottom: 1;
-    border: solid #3b82f6;
+    border: solid #0087ff;
 }
 
 #dialog OptionList {
     margin-bottom: 1;
-    border: solid #3b82f6;
+    border: solid #0087ff;
 }
 
 #alert-title {
     text-style: bold;
-    color: white;
+    color: #ffffff;
 }
 
 #alert-body {
-    color: #cccccc;
+    color: #d0d0d0;
     height: auto;
     margin-bottom: 1;
 }
@@ -175,14 +175,14 @@ ExportScreen {
 }
 
 #hint {
-    color: #bbbbbb;
+    color: #bcbcbc;
     height: auto;
     padding: 0 1;
 }
 
 OptionList > .option-list--option-highlighted {
-    background: #3b82f6;
-    color: white;
+    background: #0087ff;
+    color: #ffffff;
     text-style: bold;
 }
 
@@ -201,14 +201,14 @@ OptionList > .option-list--option-highlighted {
 #logo {
     width: 100%;
     height: auto;
-    color: #3b82f6;
+    color: #0087ff;
     text-align: left;
 }
 
 #version {
     width: 100%;
     height: auto;
-    color: #bbbbbb;
+    color: #bcbcbc;
     text-align: center;
     padding: 1 0;
 }
@@ -216,15 +216,15 @@ OptionList > .option-list--option-highlighted {
 #menu-choices {
     width: 100%;
     height: auto;
-    background: #252525;
-    border: heavy #3b82f6;
+    background: #262626;
+    border: heavy #0087ff;
     padding: 0 1;
 }
 
 #menu-hint {
     width: 100%;
     height: auto;
-    color: #888888;
+    color: #808080;
     text-align: center;
     padding-top: 1;
 }
@@ -233,10 +233,10 @@ OptionList > .option-list--option-highlighted {
     dock: bottom;
     width: 100%;
     height: auto;
-    color: #888888;
+    color: #808080;
     text-align: center;
     padding: 1;
-    background: #1e1e1e;
+    background: #1c1c1c;
 }
 """
 

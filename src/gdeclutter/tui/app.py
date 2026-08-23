@@ -110,6 +110,7 @@ class SenderTableScreen(Screen):
         Binding("a", "set_rule('A')", "Archive", show=False, priority=True),
         Binding("d", "set_rule('D')", "Delete", show=False, priority=True),
         Binding("c", "set_rule('-')", "Clear", show=False, priority=True),
+        Binding("backspace", "set_rule('-')", "Clear", show=False, priority=True),
         Binding("tab", "toggle_view", "Toggle", show=False, priority=True),
         Binding("x", "toggle_covered", "Covered", show=False, priority=True),
         Binding("s", "save_and_exit", "Save", show=False, priority=True),
