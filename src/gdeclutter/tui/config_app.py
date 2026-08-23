@@ -19,7 +19,7 @@ from gdeclutter.config import (
     set_value,
     validate_config_value,
 )
-from gdeclutter.tui.common import CSS_PATH, leave_mode
+from gdeclutter.tui.common import CSS, leave_mode
 
 
 def _display_value(key: str, value: str) -> str:
@@ -37,7 +37,7 @@ def _option_prompt(key: str, value: str) -> str:
 
 
 class EditValueScreen(ModalScreen[Optional[str]]):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Cancel", show=False, priority=True),
     ]
@@ -83,7 +83,7 @@ class EditValueScreen(ModalScreen[Optional[str]]):
 
 
 class ChoiceScreen(ModalScreen[Optional[str]]):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Cancel", show=False, priority=True),
     ]
@@ -124,7 +124,7 @@ class ChoiceScreen(ModalScreen[Optional[str]]):
 
 
 class ConfigScreen(Screen):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("e", "edit", "Edit", show=False, priority=True),
         Binding("s", "save_and_exit", "Save", show=False, priority=True),
@@ -223,7 +223,7 @@ class ConfigScreen(Screen):
 
 
 class ConfigApp(App[bool]):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
 
     def get_default_screen(self) -> Screen:
         return ConfigScreen()

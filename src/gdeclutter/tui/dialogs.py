@@ -16,13 +16,13 @@ from gdeclutter.config import (
     RESET_RULES_BODY,
     RESET_RULES_TITLE,
 )
-from gdeclutter.tui.common import CSS_PATH
+from gdeclutter.tui.common import CSS
 
 
 class AlertScreen(ModalScreen[bool]):
     """A single-OK dialog. Escape returns to the previous screen without OK."""
 
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Back", show=False, priority=True),
         Binding("enter", "ok", "OK", show=False, priority=True),
@@ -58,7 +58,7 @@ class AlertScreen(ModalScreen[bool]):
 class ConfirmScreen(ModalScreen[bool]):
     """OK / Cancel dialog. Escape cancels."""
 
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Cancel", show=False, priority=True),
         Binding("enter", "confirm_focused", "Confirm", show=False, priority=True),
@@ -102,7 +102,7 @@ class ConfirmScreen(ModalScreen[bool]):
 class ResetApp(App[bool]):
     """Standalone confirmation when `gdeclutter reset` is run from the shell."""
 
-    CSS_PATH = CSS_PATH
+    CSS = CSS
 
     def __init__(self, *, mode: str = "index") -> None:
         super().__init__()

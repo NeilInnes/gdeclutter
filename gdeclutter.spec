@@ -19,7 +19,7 @@ a = Analysis(
     pathex=['src'],
     binaries=[],
     datas=[
-        ('src/gdeclutter/tui/*.tcss', 'gdeclutter/tui'),
+        ('gdeclutter/tui'),
         (certifi.where(), 'certifi'),
     ] + collect_data_files('tldextract'),
     hookspath=[],

@@ -21,7 +21,7 @@ from gdeclutter.database import (
     save_pending_rules,
 )
 from gdeclutter.domains import actual_domain, primary_domain
-from gdeclutter.tui.common import CSS_PATH, leave_mode
+from gdeclutter.tui.common import CSS, leave_mode
 from gdeclutter.tui.dialogs import ConfirmScreen
 
 STYLE_MAP = {
@@ -104,7 +104,7 @@ def overlap_confirm_text(actual_count: int, email_count: int) -> str:
 class SenderTableScreen(Screen):
     """Shared Analysis / Rules table with L/A/D/C rule editing."""
 
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("l", "set_rule('L')", "Label", show=False, priority=True),
         Binding("a", "set_rule('A')", "Archive", show=False, priority=True),
@@ -431,7 +431,7 @@ class SenderTableScreen(Screen):
 
 
 class SenderTableApp(App):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
 
     def __init__(self, **kwargs: Any) -> None:
         self._table_kwargs = kwargs

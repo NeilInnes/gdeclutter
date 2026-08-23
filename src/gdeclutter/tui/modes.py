@@ -30,7 +30,7 @@ from gdeclutter.config import (
 )
 from gdeclutter.database import has_rules, reset_index_counts
 from gdeclutter.imap import FETCH_BATCH_SIZE, IndexCancelled, index_mailbox
-from gdeclutter.tui.common import CSS_PATH, leave_mode
+from gdeclutter.tui.common import CSS, leave_mode
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
 from gdeclutter.xml_handler import (
     DEFAULT_EXPORT_PATH,
@@ -128,7 +128,7 @@ class ETACalculator:
 
 
 class ImportScreen(ModalScreen[None]):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Menu", show=False, priority=True),
     ]
@@ -194,7 +194,7 @@ class ImportScreen(ModalScreen[None]):
 
 
 class ExportScreen(ModalScreen[None]):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "cancel", "Menu", show=False, priority=True),
     ]
@@ -248,7 +248,7 @@ class ExportScreen(ModalScreen[None]):
 
 
 class IndexScreen(Screen):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
     BINDINGS = [
         Binding("escape", "stop", "Stop", show=False, priority=True),
         Binding("q", "stop", "Stop", show=False, priority=True),
@@ -399,7 +399,7 @@ class IndexScreen(Screen):
 
 
 class IndexApp(App):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
 
     def __init__(self, **kwargs) -> None:
         self._index_kwargs = kwargs

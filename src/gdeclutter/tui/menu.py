@@ -24,7 +24,7 @@ from gdeclutter.config import (
     seed_defaults,
 )
 from gdeclutter.database import has_indexed, has_rules, init_db, reset_db, reset_index, reset_rules
-from gdeclutter.tui.common import CSS_PATH
+from gdeclutter.tui.common import CSS
 from gdeclutter.tui.config_app import ConfigScreen
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
 from gdeclutter.tui.app import SenderTableScreen
@@ -221,7 +221,7 @@ class MenuScreen(Screen):
 
 
 class MenuApp(App):
-    CSS_PATH = CSS_PATH
+    CSS = CSS
 
     def on_mount(self) -> None:
         self.title = "GDeclutter"
