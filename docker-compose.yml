@@ -4,6 +4,7 @@ services:
     build:
       context: .
       dockerfile: ./docker/Dockerfile
+      target: default
     tty: true
     stdin_open: true
     volumes:
