@@ -61,14 +61,47 @@ def format_remaining(seconds: float) -> str:
     return f"~{hours}h {mins:02d}m remaining"
 
 
-def _eta_label(done: int, total: int, started: Optional[float]) -> str:
-    if total <= 0 or done <= 0 or done >= total or started is None:
-        return ""
-    elapsed = time.monotonic() - started
-    if elapsed < 2:
-        return "estimating…"
-    remaining = (total - done) * (elapsed / done)
-    return format_remaining(remaining)
+class ETACalculator:
+    """Calculates ETA using an Exponential Moving Average for smoother estimates."""
+    def __init__(self, smoothing: float = 0.3, warmup_seconds: float = 5.0):
+        self.smoothing = smoothing
+        self.warmup_seconds = warmup_seconds
+        self._rate: Optional[float] = None
+        self._last_time: float = 0.0
+        self._last_done: int = 0
+        self._start_time: float = 0.0
+
+    def start(self) -> None:
+        """Reset the timer for a new folder."""
+        self._last_time = time.monotonic()
+        self._start_time = self._last_time
+        self._last_done = 0
+        self._rate = None
+
+    def get_eta(self, done: int, total: int) -> str:
+        if total <= 0 or done <= 0 or done >= total:
+            return ""
+
+        now = time.monotonic()
+        delta_done = done - self._last_done
+        delta_time = now - self._last_time
+
+        if delta_done > 0:
+            current_rate = delta_time / delta_done
+            if self._rate is None:
+                self._rate = current_rate
+            else:
+                self._rate = (self.smoothing * current_rate) + ((1 - self.smoothing) * self._rate)
+
+            self._last_done = done
+            self._last_time = now
+
+        # Wait until the warmup period has passed before showing an estimate
+        if self._rate is None or (now - self._start_time) < self.warmup_seconds:
+            return "estimating…"
+
+        remaining_seconds = (total - done) * self._rate
+        return format_remaining(remaining_seconds)
 
 
 class ImportScreen(ModalScreen[None]):
@@ -215,7 +248,7 @@ class IndexScreen(Screen):
         self._stop = False
         self._running = False
         self._progress_folder: Optional[str] = None
-        self._progress_started: Optional[float] = None
+        self._eta_calc = ETACalculator(smoothing=0.2, warmup_seconds=15.0)
         self._eta_text = ""
         self._resolved: tuple[int, bool, bool, str] = (12, False, False, "inbox")
 
@@ -289,15 +322,18 @@ class IndexScreen(Screen):
     def _update_progress(self, folder: str, done: int, total: int) -> None:
         if folder != self._progress_folder:
             self._progress_folder = folder
-            self._progress_started = time.monotonic()
+            self._eta_calc.start()
             self._eta_text = ""
+
         self.query_one("#index-status", Static).update(f"Indexing {folder}")
         bar = self.query_one("#index-progress", ProgressBar)
         bar.update(total=max(total, 1), progress=done)
+
         if done == 0:
             self._eta_text = ""
         elif done >= total or done % FETCH_BATCH_SIZE == 0:
-            self._eta_text = _eta_label(done, total, self._progress_started)
+            self._eta_text = self._eta_calc.get_eta(done, total)
+
         counts = f"{done} / {total} messages"
         if self._eta_text:
             counts = f"{counts}  ·  {self._eta_text}"
