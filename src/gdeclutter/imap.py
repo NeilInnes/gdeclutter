@@ -5,6 +5,7 @@ from __future__ import annotations
 import imaplib
 import re
 import ssl
+import certifi
 from datetime import date, datetime, timezone
 from email.header import decode_header, make_header
 from email.parser import HeaderParser
@@ -139,7 +140,7 @@ def parse_list_folders(imap: imaplib.IMAP4) -> list[str]:
 
 def connect(email_address: str, app_password: str) -> imaplib.IMAP4_SSL:
     try:
-        context = ssl.create_default_context()
+        context = ssl.create_default_context(cafile=certifi.where())
         imap = imaplib.IMAP4_SSL(
             IMAP_HOST, IMAP_PORT, ssl_context=context, timeout=IMAP_TIMEOUT
         )

@@ -20,7 +20,9 @@ RUN python -m nuitka \
           --onefile \
           --assume-yes-for-downloads \
           --include-package-data=tldextract \
+          --include-package-data=certifi \
           --output-filename=gdeclutter \
+          --nofollow-import-to=tkinter,unittest,pydoc,doctest \
           --python-flag=-m \
           src/gdeclutter
 
