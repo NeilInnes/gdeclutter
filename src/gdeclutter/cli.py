@@ -39,6 +39,7 @@ from gdeclutter.config import (
     get_all,
     get_value,
     index_recount_required,
+    saved_index_recount_required,
     int_pref,
     is_configured,
     remember_index_run,
@@ -220,6 +221,21 @@ def _load_analysis_rows(*, view: str, minimum: int, months: int, rules_only: boo
         )
 
 
+def _maybe_index_after_config(*, use_tui: bool) -> None:
+    if not is_configured() or not saved_index_recount_required():
+        return
+    _start_index(use_tui=use_tui)
+
+
+def _start_index(*, use_tui: bool) -> None:
+    if use_tui:
+        from gdeclutter.tui.modes import IndexApp
+
+        IndexApp().run()
+        return
+    _index_cli(None, False, False, False)
+
+
 def _index_cli(
     months: int | None,
     archive: bool,
@@ -379,10 +395,13 @@ def config(
                 _emit_json(payload)
             else:
                 _print_config_table(show_secrets)
+            if not as_json:
+                _maybe_index_after_config(use_tui=not _no_tui(no_tui))
             return
         from gdeclutter.tui.config_app import ConfigApp
 
-        ConfigApp().run()
+        if ConfigApp().run():
+            _start_index(use_tui=True)
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)

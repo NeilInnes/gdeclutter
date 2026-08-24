@@ -187,6 +187,12 @@ def index_recount_required(months: int, target: str) -> bool:
     return months == 0 or months > prev_months
 
 
+def saved_index_recount_required() -> bool:
+    """True when the saved Index defaults need the same recount as opening Index."""
+    months, _, _, target = resolve_index_flags(None, False, False, False)
+    return index_recount_required(months, target)
+
+
 def remember_index_run(months: int, target: str, conn: Optional[sqlite3.Connection] = None) -> None:
     set_value("state_index_months", str(months), conn=conn)
     set_value("state_index_target", target, conn=conn)
@@ -197,7 +203,7 @@ def clear_index_run_state(conn: Optional[sqlite3.Connection] = None) -> None:
     set_value("state_index_target", "", conn=conn)
 
 
-INDEX_RECOUNT_TITLE = "Re-index required?"
+INDEX_RECOUNT_TITLE = "Re-index required"
 INDEX_RECOUNT_BODY = (
     "The index window is wider or the Index target changed.\n"
     "Indexed senders, counts, and resume position will be cleared so mail can be counted again.\n"

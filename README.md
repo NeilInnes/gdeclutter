@@ -100,6 +100,8 @@ Analysis and Rules cannot assign filters without the TUI; in `--no-tui` they pri
 | `--analysis-months` | Default Analysis window (`0` = all time) |
 | `--print` / `--json` | Show current config |
 
+Changing `--index-target` or `--index-months` uses the same re-index prompt as Index when the last run cannot be resumed (skipped with `--json`).
+
 Example:
 
 ```bash

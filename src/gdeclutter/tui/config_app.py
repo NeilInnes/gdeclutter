@@ -16,6 +16,8 @@ from gdeclutter.config import (
     FIELD_LABELS,
     INDEX_TARGETS,
     get_all,
+    is_configured,
+    saved_index_recount_required,
     set_value,
     validate_config_value,
 )
@@ -216,7 +218,17 @@ class ConfigScreen(Screen):
             return
         for key in CONFIG_FIELDS:
             set_value(key, self.values.get(key, ""))
-        leave_mode(self, True)
+        if is_configured() and saved_index_recount_required():
+            app = self.app
+            if len(app.screen_stack) > 1:
+                leave_mode(self)
+                from gdeclutter.tui.modes import IndexScreen
+
+                app.push_screen(IndexScreen())
+                return
+            leave_mode(self, True)
+            return
+        leave_mode(self, False)
 
     def action_back(self) -> None:
         leave_mode(self, False)
