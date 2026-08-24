@@ -19,6 +19,8 @@ DEFAULTS: dict[str, str] = {
     "state_uid_[Gmail]/Trash": "",
     "state_index_months": "",
     "state_index_target": "",
+    "pref_import_path": "",
+    "pref_export_path": "",
 }
 
 CONFIG_FIELDS = (
@@ -224,6 +226,45 @@ RESET_ALL_TITLE = "Reset GDeclutter?"
 RESET_ALL_BODY = (
     "This wipes the local database, including credentials, index data, and rules."
 )
+RESET_TITLE = "Reset?"
+RESET_BODY = (
+    "Index clears senders, counts, and resume position.\n"
+    "Rules clears Label / Archive / Delete rules and imported filters.\n"
+    "All wipes the database, including credentials."
+)
+SAVE_PATH_TITLE = "Save this path for next time?"
+
+
+def reset_selection_to_actions(index: bool, rules: bool, wipe_all: bool) -> list[str]:
+    """Turn Reset checkboxes into apply steps. All wins over Index and Rules."""
+    if wipe_all:
+        return ["all"]
+    actions: list[str] = []
+    if index:
+        actions.append("index")
+    if rules:
+        actions.append("rules")
+    return actions
+
+
+def reset_done_message(actions: list[str]) -> tuple[str, str]:
+    if "all" in actions:
+        return "Reset complete", "GDeclutter is back to a fresh install."
+    if actions == ["index", "rules"]:
+        return (
+            "Index and rules reset",
+            "Indexed senders, counts, rules, and imported filters were cleared. "
+            "Credentials and settings are unchanged.",
+        )
+    if "index" in actions:
+        return (
+            "Index reset",
+            "Indexed senders and counts were cleared. Rules and config are unchanged. Run Index again.",
+        )
+    return (
+        "Rules reset",
+        "Rules and imported filters were cleared. Indexed mail and config are unchanged.",
+    )
 
 
 def validate_config_value(key: str, value: str) -> Optional[str]:

@@ -143,7 +143,7 @@ class ConfigScreen(Screen):
                 yield Static("GDeclutter  ·  Config", id="mode-title")
                 yield Static("Gmail credentials and analysis defaults", id="mode-subtitle")
                 yield OptionList(id="settings")
-                yield Static("Enter edit  ·  S save  ·  Esc menu", id="mode-keys")
+                yield Static("[bold white]Enter[/bold white] edit  ·  [bold white]S[/bold white] save  ·  [bold white]Esc[/bold white] menu", id="mode-keys")
         yield Static(
             "Neil Innes  ·  MIT License  ·  Copyright (c) 2026",
             id="legal-footer",

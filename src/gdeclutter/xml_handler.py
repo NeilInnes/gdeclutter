@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import pathlib
 import re
 from datetime import datetime, timezone
@@ -10,7 +11,7 @@ from typing import Iterable
 from xml.etree import ElementTree as ET
 
 from gdeclutter import GDeclutterError
-from gdeclutter.config import NO_RULES_BODY, NO_RULES_TITLE
+from gdeclutter.config import NO_RULES_BODY, NO_RULES_TITLE, get_value, set_value
 from gdeclutter.database import (
     db_session,
     delete_overlapping_rules,
@@ -28,6 +29,32 @@ MAX_CRITERIA_LEN = 1500
 
 DEFAULT_IMPORT_PATH = pathlib.Path("import") / "mailFilters.xml"
 DEFAULT_EXPORT_PATH = pathlib.Path("export") / "mailFilters.xml"
+IO_PATH_KEYS = {"import": "pref_import_path", "export": "pref_export_path"}
+IO_PATH_DEFAULTS = {"import": DEFAULT_IMPORT_PATH, "export": DEFAULT_EXPORT_PATH}
+
+
+def normalize_io_path(path: pathlib.Path | str) -> pathlib.Path:
+    """Expand ~ and collapse . / .. so remembered paths compare consistently."""
+    return pathlib.Path(os.path.normpath(os.path.expanduser(str(path).strip())))
+
+
+def remembered_io_path(kind: str) -> pathlib.Path:
+    """Last saved import/export path, or the built-in default if none is stored."""
+    raw = get_value(IO_PATH_KEYS[kind], "").strip()
+    if raw:
+        return normalize_io_path(raw)
+    return IO_PATH_DEFAULTS[kind]
+
+
+def io_path_needs_save(kind: str, path: pathlib.Path | str) -> bool:
+    """True when this successful path differs from the stored (or built-in) default."""
+    stored = get_value(IO_PATH_KEYS[kind], "").strip()
+    baseline = normalize_io_path(stored) if stored else IO_PATH_DEFAULTS[kind]
+    return normalize_io_path(path) != normalize_io_path(baseline)
+
+
+def save_io_path(kind: str, path: pathlib.Path | str) -> None:
+    set_value(IO_PATH_KEYS[kind], str(normalize_io_path(path)))
 
 ENTRY_RE = re.compile(r"<entry\b[^>]*>.*?</entry>", re.DOTALL | re.IGNORECASE)
 FROM_OR_RE = re.compile(r"\s+OR\s+", re.IGNORECASE)

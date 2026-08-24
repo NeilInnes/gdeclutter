@@ -265,6 +265,22 @@ def reset_rules(db_path: Optional[pathlib.Path] = None) -> None:
         )
 
 
+def apply_reset_actions(actions: list[str]) -> None:
+    """Apply Reset dialog / CLI selections. All wipes everything."""
+    from gdeclutter.config import seed_defaults
+
+    if "all" in actions:
+        reset_db()
+        init_db()
+        seed_defaults()
+        return
+    if "index" in actions:
+        reset_index()
+        seed_defaults()
+    if "rules" in actions:
+        reset_rules()
+
+
 def actual_placeholder(domain: str) -> str:
     return f"@{domain.lower()}"
 

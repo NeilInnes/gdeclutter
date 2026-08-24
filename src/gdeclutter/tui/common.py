@@ -130,7 +130,8 @@ ChoiceScreen,
 AlertScreen,
 ConfirmScreen,
 ImportScreen,
-ExportScreen {
+ExportScreen,
+ResetScreen {
     align: center middle;
 }
 
@@ -148,6 +149,12 @@ ExportScreen {
 }
 
 #dialog Input {
+    margin-bottom: 1;
+    border: solid #0087ff;
+}
+
+#dialog Checkbox {
+    width: 100%;
     margin-bottom: 1;
     border: solid #0087ff;
 }

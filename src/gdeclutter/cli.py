@@ -33,6 +33,8 @@ from gdeclutter.config import (
     RESET_INDEX_TITLE,
     RESET_RULES_BODY,
     RESET_RULES_TITLE,
+    SAVE_PATH_TITLE,
+    reset_done_message,
     INDEX_TARGETS,
     get_all,
     get_value,
@@ -50,18 +52,17 @@ from gdeclutter.database import (
     has_rules,
     init_db,
     list_analysis_rows,
-    reset_db,
-    reset_index,
+    apply_reset_actions,
     reset_index_counts,
-    reset_rules,
 )
 from gdeclutter.xml_handler import (
-    DEFAULT_EXPORT_PATH,
-    DEFAULT_IMPORT_PATH,
     GMAIL_IMPORT_HINT,
     ensure_io_dirs,
     export_to_path,
     import_from_path,
+    io_path_needs_save,
+    remembered_io_path,
+    save_io_path,
 )
 
 CONSOLE = Console()
@@ -102,6 +103,13 @@ def _ensure_db() -> None:
     init_db()
     seed_defaults()
     ensure_io_dirs()
+
+
+def _maybe_remember_io_path(kind: str, path: pathlib.Path, assume_yes: bool) -> None:
+    if assume_yes or not io_path_needs_save(kind, path):
+        return
+    if click.confirm(SAVE_PATH_TITLE, default=True):
+        save_io_path(kind, path)
 
 
 def _report_error(exc: BaseException) -> None:
@@ -289,7 +297,7 @@ def main(ctx: click.Context, no_tui: bool) -> None:
       config   [--email ...] [--app-password ...] [--no-tui] [--print] [--json]
                Set Gmail credentials and analysis defaults
       import   [PATH]
-               Import a Gmail mailFilters.xml export (default: import/mailFilters.xml)
+               Import a Gmail mailFilters.xml export (default: last path or import/mailFilters.xml)
       index    [--months N] [--archive] [--deleted] [--all] [--no-tui]
                Count senders via IMAP (resumable)
       analysis [--view primary|actual|email] [--minimum N] [--months N] [--csv] [--json] [--no-tui]
@@ -297,9 +305,9 @@ def main(ctx: click.Context, no_tui: bool) -> None:
       rules    [--view all|primary|actual|email] [--print] [--csv] [--json] [--no-tui]
                View rules (TUI) or export a table (non-interactive)
       export   [PATH]
-               Write Gmail-compatible filter XML (default: export/mailFilters.xml)
+               Write Gmail-compatible filter XML (default: last path or export/mailFilters.xml)
       reset    [--index] [--rules] [--all] [--yes]
-               Reset index (default), rules, or everything
+               Interactive Reset dialog, or flags for index (default), rules, or all
     """
     ctx.ensure_object(dict)
     ctx.obj["no_tui"] = no_tui
@@ -390,9 +398,9 @@ def config(
 @click.option("--yes", "assume_yes", is_flag=True, help="Replace existing rules without asking.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
 def import_filters(xml_path: pathlib.Path | None, assume_yes: bool, no_tui: bool) -> None:
-    """Import a Gmail filter XML export (default: import/mailFilters.xml)."""
+    """Import a Gmail filter XML export (default: last path or import/mailFilters.xml)."""
     try:
-        path = xml_path if xml_path is not None else DEFAULT_IMPORT_PATH
+        path = xml_path if xml_path is not None else remembered_io_path("import")
         if has_rules() and not assume_yes:
             if not click.confirm(f"{IMPORT_REPLACE_TITLE} {IMPORT_REPLACE_BODY}"):
                 click.echo("Import cancelled.")
@@ -402,6 +410,7 @@ def import_filters(xml_path: pathlib.Path | None, assume_yes: bool, no_tui: bool
             f"Imported {total} filter(s) from {path} "
             f"({managed} GDeclutter-managed; restored {restored} rule(s))."
         )
+        _maybe_remember_io_path("import", path, assume_yes)
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
@@ -539,15 +548,17 @@ def rules(
     default=None,
     type=click.Path(dir_okay=False, path_type=pathlib.Path),
 )
+@click.option("--yes", "assume_yes", is_flag=True, help="Skip the save-path prompt.")
 @click.option("--no-tui", is_flag=True, help=NO_TUI_HELP)
-def export(xml_path: pathlib.Path | None, no_tui: bool) -> None:
-    """Export GDeclutter-managed filters as Gmail XML (default: export/mailFilters.xml)."""
+def export(xml_path: pathlib.Path | None, assume_yes: bool, no_tui: bool) -> None:
+    """Export GDeclutter-managed filters as Gmail XML (default: last path or export/mailFilters.xml)."""
     try:
-        path = xml_path if xml_path is not None else DEFAULT_EXPORT_PATH
+        path = xml_path if xml_path is not None else remembered_io_path("export")
         email = get_value("email", "").strip() or "user@gmail.com"
         export_to_path(path, email)
         click.echo(f"Wrote GDeclutter-managed filters to {path}")
         click.echo(GMAIL_IMPORT_HINT)
+        _maybe_remember_io_path("export", path, assume_yes)
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
@@ -595,33 +606,30 @@ def reset(index_only: bool, rules_only: bool, reset_all: bool, assume_yes: bool,
             else:
                 from gdeclutter.tui.dialogs import ResetApp
 
-                if not ResetApp(mode=mode).run():
+                actions = ResetApp(
+                    index=mode == "index",
+                    rules=mode == "rules",
+                    wipe_all=mode == "all",
+                ).run()
+                if not actions:
                     return
-                _apply_reset(mode)
+                apply_reset_actions(actions)
+                _echo_reset(actions)
                 return
         _apply_reset(mode)
-        if mode == "index":
-            click.echo("Index reset. Rules and config were kept. Run Index again.")
-        elif mode == "rules":
-            click.echo("Rules reset. Indexed mail and config were kept.")
-        else:
-            click.echo("Database reset. GDeclutter is back to a fresh install.")
+        _echo_reset([mode])
     except GDeclutterError as exc:
         _report_error(exc)
         sys.exit(1)
 
 
 def _apply_reset(mode: str) -> None:
-    if mode == "index":
-        reset_index()
-        seed_defaults()
-        return
-    if mode == "rules":
-        reset_rules()
-        return
-    reset_db()
-    init_db()
-    seed_defaults()
+    apply_reset_actions([mode])
+
+
+def _echo_reset(actions: list[str]) -> None:
+    title, body = reset_done_message(actions)
+    click.echo(f"{title}. {body}")
 
 
 if __name__ == "__main__":

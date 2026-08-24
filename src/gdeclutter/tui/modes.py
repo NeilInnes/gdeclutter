@@ -22,6 +22,7 @@ from gdeclutter.config import (
     IMPORT_REPLACE_TITLE,
     INDEX_RECOUNT_BODY,
     INDEX_RECOUNT_TITLE,
+    SAVE_PATH_TITLE,
     get_value,
     index_recount_required,
     is_configured,
@@ -33,11 +34,12 @@ from gdeclutter.imap import FETCH_BATCH_SIZE, IndexCancelled, index_mailbox
 from gdeclutter.tui.common import CSS, leave_mode
 from gdeclutter.tui.dialogs import AlertScreen, ConfirmScreen
 from gdeclutter.xml_handler import (
-    DEFAULT_EXPORT_PATH,
-    DEFAULT_IMPORT_PATH,
     GMAIL_IMPORT_HINT,
     export_to_path,
     import_from_path,
+    io_path_needs_save,
+    remembered_io_path,
+    save_io_path,
 )
 
 IMPORT_WARNING = (
@@ -138,7 +140,7 @@ class ImportScreen(ModalScreen[None]):
             yield Label("Import Gmail filters")
             yield Static(IMPORT_WARNING, id="alert-body")
             yield Label("Path to mailFilters.xml")
-            yield Input(value=str(DEFAULT_IMPORT_PATH), id="path")
+            yield Input(value=str(remembered_io_path("import")), id="path")
             with Horizontal(id="buttons"):
                 yield Button("Import", id="ok", variant="primary")
                 yield Button("Cancel", id="cancel")
@@ -176,20 +178,20 @@ class ImportScreen(ModalScreen[None]):
             self._do_import()
 
     def _do_import(self) -> None:
-        raw = self.query_one("#path", Input).value.strip() or str(DEFAULT_IMPORT_PATH)
+        raw = self.query_one("#path", Input).value.strip() or str(remembered_io_path("import"))
+        path = pathlib.Path(raw).expanduser()
         try:
-            total, managed, restored = import_from_path(pathlib.Path(raw).expanduser())
+            total, managed, restored = import_from_path(path)
         except GDeclutterError as exc:
             self.app.push_screen(AlertScreen(exc.message, exc.remedy))
             return
-        app = self.app
-        leave_mode(self)
-        app.push_screen(
-            AlertScreen(
-                "Import complete",
-                f"Imported {total} filter(s) from {raw}\n"
-                f"{managed} GDeclutter-managed; restored {restored} rule(s).",
-            )
+        _offer_saved_path_then_leave(
+            self,
+            "import",
+            path,
+            "Import complete",
+            f"Imported {total} filter(s) from {path}\n"
+            f"{managed} GDeclutter-managed; restored {restored} rule(s).",
         )
 
 
@@ -208,7 +210,7 @@ class ExportScreen(ModalScreen[None]):
                 id="alert-body",
             )
             yield Label("Output path")
-            yield Input(value=str(DEFAULT_EXPORT_PATH), id="path")
+            yield Input(value=str(remembered_io_path("export")), id="path")
             with Horizontal(id="buttons"):
                 yield Button("Export", id="ok", variant="primary")
                 yield Button("Cancel", id="cancel")
@@ -229,7 +231,7 @@ class ExportScreen(ModalScreen[None]):
         self._export()
 
     def _export(self) -> None:
-        raw = self.query_one("#path", Input).value.strip() or str(DEFAULT_EXPORT_PATH)
+        raw = self.query_one("#path", Input).value.strip() or str(remembered_io_path("export"))
         path = pathlib.Path(raw).expanduser()
         email = get_value("email", "").strip() or "user@gmail.com"
         try:
@@ -237,14 +239,39 @@ class ExportScreen(ModalScreen[None]):
         except GDeclutterError as exc:
             self.app.push_screen(AlertScreen(exc.message, exc.remedy))
             return
-        app = self.app
-        leave_mode(self)
-        app.push_screen(
-            AlertScreen(
-                "Export complete",
-                f"Wrote filters to {path}\n\n{GMAIL_IMPORT_HINT}",
-            )
+        _offer_saved_path_then_leave(
+            self,
+            "export",
+            path,
+            "Export complete",
+            f"Wrote filters to {path}\n\n{GMAIL_IMPORT_HINT}",
         )
+
+
+def _offer_saved_path_then_leave(screen, kind: str, path: pathlib.Path, title: str, body: str) -> None:
+    """Ask to remember a new path, then return to the menu with a completion alert."""
+
+    def finish() -> None:
+        app = screen.app
+        leave_mode(screen)
+        app.push_screen(AlertScreen(title, body))
+
+    def after_save(confirmed: bool) -> None:
+        if confirmed:
+            save_io_path(kind, path)
+        finish()
+
+    if not io_path_needs_save(kind, path):
+        finish()
+        return
+
+    def ask() -> None:
+        screen.app.push_screen(
+            ConfirmScreen(SAVE_PATH_TITLE, str(path), ok_label="Save", focus_ok=True),
+            after_save,
+        )
+
+    screen.app.call_after_refresh(ask)
 
 
 class IndexScreen(Screen):
@@ -283,7 +310,7 @@ class IndexScreen(Screen):
                 yield Static("Connecting…", id="index-status")
                 yield ProgressBar(id="index-progress", show_eta=False)
                 yield Static("", id="index-counts")
-                yield Static("S stop  ·  Esc menu  ·  progress is saved", id="mode-keys")
+                yield Static("Progress is saved\n\n[bold white]S[/bold white] stop  ·  [bold white]Esc[/bold white] menu", id="mode-keys")
         yield Static(
             "Neil Innes  ·  MIT License  ·  Copyright (c) 2026",
             id="legal-footer",

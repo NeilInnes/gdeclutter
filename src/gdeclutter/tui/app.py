@@ -21,6 +21,12 @@ from gdeclutter.database import (
     save_pending_rules,
 )
 from gdeclutter.domains import actual_domain, primary_domain
+from gdeclutter.table_sort import (
+    default_descending,
+    default_sort_column,
+    header_label,
+    sort_rows,
+)
 from gdeclutter.tui.common import CSS, leave_mode
 from gdeclutter.tui.dialogs import ConfirmScreen
 
@@ -113,6 +119,9 @@ class SenderTableScreen(Screen):
         Binding("backspace", "set_rule('-')", "Clear", show=False, priority=True),
         Binding("tab", "toggle_view", "Toggle", show=False, priority=True),
         Binding("x", "toggle_covered", "Covered", show=False, priority=True),
+        Binding("left_square_bracket", "sort_prev", "Sort col", show=False, priority=True),
+        Binding("right_square_bracket", "sort_next", "Sort col", show=False, priority=True),
+        Binding("o", "sort_flip", "Order", show=False, priority=True),
         Binding("s", "save_and_exit", "Save", show=False, priority=True),
         Binding("q", "back", "Menu", show=False, priority=True),
         Binding("escape", "back", "Menu", show=False, priority=True),
@@ -140,6 +149,8 @@ class SenderTableScreen(Screen):
         self.months = months
         self.rules_only = rules_only
         self.hide_covered = not rules_only
+        self.sort_column = default_sort_column(months)
+        self.sort_desc = default_descending(self.sort_column)
         self.pending: dict[tuple[str, str], str] = {}
         self._rows: list[dict[str, Any]] = []
         self._pending_action: tuple[str, str, str] | None = None
@@ -166,12 +177,16 @@ class SenderTableScreen(Screen):
         return RULES_VIEWS if self.rules_only else ANALYSIS_VIEWS
 
     def _keys_help(self) -> str:
-        tab = "Tab all/primary/actual/email" if self.rules_only else "Tab primary/actual/email"
-        keys = f"L label  ·  A archive  ·  D delete  ·  C clear  ·  {tab}"
+        tab = "[bold white]Tab[/bold white] change grouping" if self.rules_only else "[bold white]Tab[/bold white] change grouping"
+        keys = f"[bold white]L[/bold white] set to label only  ·  [bold white]A[/bold white] set to archive  ·  [bold white]D[/bold white] set to delete  ·  [bold white]C[/bold white] clear rule"
+        keys = f"{keys}\n{tab}  ·  [bold white]\[[/bold white] & [bold white]][/bold white]  change sort  ·  [bold white]O[/bold white]  change order"
         if not self.rules_only:
-            covered = "X show covered" if self.hide_covered else "X hide covered"
-            keys = f"{keys}  ·  {covered}  ·  * narrower rules"
-        return f"{keys}  ·  S save  ·  Esc menu"
+            covered = "[bold white]X[/bold white] show covered by wider rules" if self.hide_covered else "[bold white]X[/bold white] hide covered by wider rules"
+            #keys = f"{keys}  ·  {covered}"
+            keys = f"{keys}\n{covered}  ·  [bold white]*[/bold white] indicates narrower rule exists"
+        keys = f"{keys}\n[bold white]S[/bold white]  save rules  ·  [bold white]Esc[/bold white]  menu"
+
+        return f"{keys}"
 
     def _show_type(self) -> bool:
         return self.rules_only and self.view == "all"
@@ -186,14 +201,16 @@ class SenderTableScreen(Screen):
 
     def _subtitle(self) -> str:
         kind = VIEW_LABELS.get(self.view, self.view)
+        direction = "desc" if self.sort_desc else "asc"
+        sorted_by = f"sorted by {self.sort_column} {direction}"
         if self.rules_only:
-            return f"Rules  ·  {kind}"
+            return f"Rules  ·  {kind}  ·  {sorted_by}"
         if self.months:
             window = f"in last {self.months} month" + ("s" if self.months != 1 else "")
         else:
             window = "all time"
         covered = "covered hidden" if self.hide_covered else "covered shown"
-        return f"{kind}  ·  minimum {self.minimum}  ·  {window}  ·  {covered}"
+        return f"{kind}  ·  minimum {self.minimum}  ·  {window}  ·  {covered}  ·  {sorted_by}"
 
     def _row_is_covered(self, row: dict[str, Any]) -> bool:
         return row_is_covered(row, self.pending)
@@ -281,10 +298,16 @@ class SenderTableScreen(Screen):
         self._apply_child_flags(rows, child_rules)
         if not self.rules_only and self.hide_covered:
             rows = [row for row in rows if not self._row_is_covered(row)]
+        columns = self._columns()
+        if self.sort_column not in columns:
+            self.sort_column = default_sort_column(self.months)
+            self.sort_desc = default_descending(self.sort_column)
+        rows = sort_rows(rows, self.sort_column, self.sort_desc)
         self._rows = rows
         table = self.query_one("#senders", DataTable)
         table.clear(columns=True)
-        table.add_columns(*self._columns())
+        for name in columns:
+            table.add_column(header_label(name, self.sort_column, self.sort_desc), key=name)
         for i, row in enumerate(rows):
             self._add_styled_row(table, row, i)
 
@@ -406,6 +429,40 @@ class SenderTableScreen(Screen):
             return
         self.hide_covered = not self.hide_covered
         self._reload()
+
+    def _set_sort(self, column: str, descending: bool | None = None) -> None:
+        if descending is None:
+            if column == self.sort_column:
+                descending = not self.sort_desc
+            else:
+                descending = default_descending(column)
+        self.sort_column = column
+        self.sort_desc = descending
+        self._reload()
+
+    def action_sort_prev(self) -> None:
+        columns = self._columns()
+        try:
+            index = columns.index(self.sort_column)
+        except ValueError:
+            index = 0
+        self._set_sort(columns[(index - 1) % len(columns)])
+
+    def action_sort_next(self) -> None:
+        columns = self._columns()
+        try:
+            index = columns.index(self.sort_column)
+        except ValueError:
+            index = -1
+        self._set_sort(columns[(index + 1) % len(columns)])
+
+    def action_sort_flip(self) -> None:
+        self._set_sort(self.sort_column, not self.sort_desc)
+
+    def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
+        column = getattr(event.column_key, "value", None) or str(event.column_key)
+        if column in self._columns():
+            self._set_sort(column)
 
     def action_save_and_exit(self) -> None:
         if self.pending:
