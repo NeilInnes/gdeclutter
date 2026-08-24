@@ -204,7 +204,7 @@ def init_db(db_path: Optional[pathlib.Path] = None) -> None:
     except sqlite3.Error as e:
         raise GDeclutterError(
             "Failed to initialize the database schema.",
-            "Delete ~/.gdeclutter/data.db and run GDeclutter again.",
+            "Check that ~/.gdeclutter/data.db is writable and run GDeclutter again.",
         ) from e
     finally:
         conn.close()
